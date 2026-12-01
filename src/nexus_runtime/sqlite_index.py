@@ -1,0 +1,238 @@
+"""Private, rebuildable metadata projection of a verified World Ark.
+
+No live WorldStore writes, payload copying, network access or authority.
+"""
+from __future__ import annotations
+
+from contextlib import closing
+import os
+from pathlib import Path
+import re
+import sqlite3
+import stat
+import tempfile
+from typing import Any
+
+from .canonical import canonical_json, sha256_ref
+from .world import WorldStore
+from .world_continuity import ContinuityWorldStore
+from .world_lattice import (
+    WORLD_LATTICE_RESERVED_OBJECT_TYPES,
+    validate_lattice_reference,
+)
+
+PROTOCOL = "nexus-sqlite-projection/1"
+MAX_RESULTS = 200
+_REF = re.compile(r"object:[0-9a-f]{64}")
+_TYPES = frozenset({
+    "council_session", "evidence_snapshot", "world_relation",
+    "world_hypothesis", "world_experiment", "world_imported_object",
+    "world_import_receipt", "receipt", "operation_receipt",
+}) | WORLD_LATTICE_RESERVED_OBJECT_TYPES
+
+_SCHEMA = (
+    "CREATE TABLE index_manifest (key TEXT PRIMARY KEY, value TEXT NOT NULL)",
+    "CREATE TABLE world_objects (object_ref TEXT PRIMARY KEY, category TEXT NOT NULL)",
+    "CREATE TABLE lattice_presence (event_ref TEXT PRIMARY KEY REFERENCES world_objects(object_ref), "
+    "subject_ref TEXT NOT NULL REFERENCES world_objects(object_ref), "
+    "profile_id TEXT NOT NULL, address TEXT NOT NULL, previous_ref TEXT REFERENCES world_objects(object_ref))",
+    "CREATE INDEX world_objects_category ON world_objects(category, object_ref)",
+    "CREATE INDEX lattice_presence_address ON lattice_presence(profile_id, address, event_ref)",
+)
+
+_TABLES = (
+    ("index_manifest", "key, value", "key"),
+    ("world_objects", "object_ref, category", "object_ref"),
+    ("lattice_presence", "event_ref, subject_ref, profile_id, address, previous_ref", "event_ref"),
+)
+
+
+def _source(ark: Path) -> tuple[dict[str, Any], dict[str, list[tuple]]]:
+    # The Ark verifier checks the entire manifest chain and exact inventory.
+    # Do not scan a live objects directory or use cached WorldStore reads.
+    report = ContinuityWorldStore.verify_ark(ark)
+    manifest = ContinuityWorldStore._load_ark_manifest(ark)
+    if manifest["ark_ref"] != report["ark_ref"]:
+        raise ValueError("Ark changed during projection")
+    refs = set(manifest["object_refs"])
+    objects = []
+    presence = []
+    categories = {}
+    for ref in sorted(refs):
+        obj = WorldStore._read_validated(ref, ark / "objects" / (ref[7:] + ".json"))
+        category = obj.object_type if obj.object_type in _TYPES else "other"
+        categories[ref] = category
+        objects.append((ref, category))
+        if category in WORLD_LATTICE_RESERVED_OBJECT_TYPES:
+            p = obj.payload
+            if p.get("schema_version") != "nexus-world-presence/1" or p.get("authority_effect") != "none":
+                raise ValueError("invalid presence event metadata")
+            lattice = validate_lattice_reference(p.get("lattice_reference"))
+            subject = p.get("subject_object_ref")
+            previous = p.get("previous_presence_ref")
+            if not isinstance(subject, str) or subject not in refs:
+                raise ValueError("presence subject absent from Ark")
+            if previous is not None and (not isinstance(previous, str) or previous not in refs):
+                raise ValueError("presence predecessor absent from Ark")
+            presence.append((ref, subject, lattice["profile_id"], lattice["address"], previous))
+    for _, _, _, _, previous in presence:
+        if previous is not None and categories[previous] not in WORLD_LATTICE_RESERVED_OBJECT_TYPES:
+            raise ValueError("presence predecessor is not a presence event")
+    if ContinuityWorldStore.verify_ark(ark) != report:
+        raise ValueError("Ark changed during projection")
+    identity = sha256_ref("sqlite-projection", {
+        "protocol": PROTOCOL, "ark_ref": report["ark_ref"],
+        "world_objects": objects, "lattice_presence": presence,
+    })
+    metadata = {
+        "protocol": PROTOCOL,
+        "ark_ref": report["ark_ref"],
+        "recognized_head_ref": report["recognized_head_ref"],
+        "generation": report["generation"],
+        "object_count": len(objects),
+        "presence_event_count": len(presence),
+        "projection_ref": identity,
+        "authority_effect": "none",
+        "freshness": "historical_ark_snapshot",
+    }
+    return metadata, {
+        "index_manifest": sorted((k, canonical_json(v)) for k, v in metadata.items()),
+        "world_objects": objects,
+        "lattice_presence": presence,
+    }
+
+
+def _destination(ark: Path, database: Path, *, existing: bool) -> Path:
+    path = database.absolute()
+    parent = path.parent
+    if parent.resolve() != parent or not parent.is_dir():
+        raise ValueError("database parent must be an existing non-symlink directory")
+    if os.name != "nt" and (
+        parent.stat().st_uid != os.getuid() or stat.S_IMODE(parent.stat().st_mode) & 0o077
+    ):
+        raise ValueError("database directory must be owner-only")
+    # Dedicated operator-owned directory, never inside the source Ark.
+    # Also reject conventional live WorldStore directories.
+    if path.is_relative_to(ark) or any(
+        (p / "objects").exists() or (p / "continuity").exists()
+        for p in (parent, *parent.parents)
+    ):
+        raise ValueError("database must be outside Ark and WorldStore directories")
+    if path.suffix != ".sqlite3":
+        raise ValueError("database filename must end in .sqlite3")
+    if path.is_symlink():
+        raise ValueError("database must not be a symbolic link")
+    if existing:
+        info = path.stat()
+        if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
+            raise ValueError("database must be a regular, unlinked snapshot file")
+        if os.name != "nt" and (info.st_uid != os.getuid() or stat.S_IMODE(info.st_mode) & 0o077):
+            raise ValueError("database must be owner-only")
+    elif path.exists():
+        raise FileExistsError("snapshot already exists; choose a new filename")
+    for suffix in ("-wal", "-shm", "-journal"):
+        sidecar = Path(str(path) + suffix)
+        if sidecar.exists() or sidecar.is_symlink():
+            raise ValueError("SQLite sidecars are forbidden for immutable snapshots")
+    return path
+
+
+def _schema_rows(db: sqlite3.Connection) -> list[tuple]:
+    return db.execute(
+        "SELECT type, name, tbl_name, sql FROM sqlite_master ORDER BY type, name"
+    ).fetchall()
+
+
+def _create_schema(db: sqlite3.Connection) -> None:
+    db.execute("PRAGMA foreign_keys = ON")
+    for statement in _SCHEMA:
+        db.execute(statement)
+
+
+def rebuild(ark_root: str | Path, database: str | Path) -> dict[str, Any]:
+    """Build a new snapshot atomically; never overwrite an existing file."""
+    ark = Path(ark_root).absolute()
+    target = _destination(ark, Path(database), existing=False)
+    metadata, rows = _source(ark)
+    fd, temporary = tempfile.mkstemp(prefix=".nexus-index-", dir=target.parent)
+    os.close(fd)
+    staging = Path(temporary)
+    try:
+        with closing(sqlite3.connect(staging)) as db:
+            with db:
+                _create_schema(db)
+                for table, columns, _ in _TABLES:
+                    placeholders = ", ".join("?" for _ in columns.split(","))
+                    db.executemany(
+                        f"INSERT INTO {table} ({columns}) VALUES ({placeholders})", rows[table]
+                    )
+                if db.execute("PRAGMA foreign_key_check").fetchone() is not None:
+                    raise ValueError("projection has invalid references")
+        with staging.open("rb") as handle:
+            os.fsync(handle.fileno())
+        # Same-directory hard link provides atomic no-clobber publication.
+        os.link(staging, target)
+    finally:
+        staging.unlink(missing_ok=True)
+    return {"status": "built", **metadata}
+
+
+def inspect(
+    ark_root: str | Path,
+    database: str | Path,
+    *,
+    query: str | None = None,
+    address: str | None = None,
+    limit: int = 50,
+) -> dict[str, Any]:
+    """Verify the exact source and all logical rows before returning results."""
+    if type(limit) is not int or not 1 <= limit <= MAX_RESULTS:
+        raise ValueError("limit must be between 1 and 200")
+    if query is not None and (not isinstance(query, str) or not 1 <= len(query) <= 256):
+        raise ValueError("query must contain 1 to 256 characters")
+    if address is not None and (not isinstance(address, str) or not 1 <= len(address) <= 71):
+        raise ValueError("address must contain 1 to 71 characters")
+    if query is not None and address is not None:
+        raise ValueError("select either metadata search or address history")
+    ark = Path(ark_root).absolute()
+    target = _destination(ark, Path(database), existing=True)
+    metadata, rows = _source(ark)
+    # Local, owner-controlled immutable snapshot only; never accept uploaded DBs.
+    with closing(sqlite3.connect(target.as_uri() + "?mode=ro&immutable=1", uri=True)) as db:
+        db.execute("PRAGMA trusted_schema = OFF")
+        db.execute("PRAGMA query_only = ON")
+        with closing(sqlite3.connect(":memory:")) as expected:
+            _create_schema(expected)
+            if _schema_rows(db) != _schema_rows(expected):
+                raise ValueError("unexpected SQLite schema")
+        if db.execute("PRAGMA integrity_check").fetchall() != [("ok",)]:
+            raise ValueError("SQLite integrity check failed")
+        for table, columns, ordering in _TABLES:
+            # SQL structure is constant; user input is always bound.
+            actual = db.execute(f"SELECT {columns} FROM {table} ORDER BY {ordering}")
+            for row in rows[table]:
+                if actual.fetchone() != row:
+                    raise ValueError("SQLite projection differs from verified Ark")
+            if actual.fetchone() is not None:
+                raise ValueError("SQLite projection contains extra rows")
+        result = {"status": "verified", **metadata}
+        if query is not None:
+            cursor = db.execute(
+                "SELECT object_ref, category FROM world_objects "
+                "WHERE instr(object_ref, ?) > 0 OR instr(category, ?) > 0 "
+                "ORDER BY object_ref LIMIT ?", (query, query, limit)
+            )
+            result["matches"] = [
+                {"object_ref": ref, "category": category} for ref, category in cursor
+            ]
+        if address is not None:
+            cursor = db.execute(
+                "SELECT event_ref, subject_ref, profile_id, address, previous_ref "
+                "FROM lattice_presence WHERE address = ? ORDER BY event_ref LIMIT ?",
+                (address, limit),
+            )
+            result["presence_history"] = [
+                dict(zip(("event_ref", "subject_ref", "profile_id", "address", "previous_ref"), row))
+                for row in cursor
+            ]
+    return result
