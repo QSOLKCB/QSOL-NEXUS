@@ -9,7 +9,7 @@ import unittest
 
 from nexus_runtime.sqlite_index import inspect, rebuild
 from nexus_runtime.world import WorldStore
-from nexus_runtime.world_continuity import ContinuityWorldStore
+from nexus_runtime.world_continuity import ContinuityWorldStore, WorldContinuityError
 from nexus_runtime.world_lattice import LATTICE_PROFILE_ID
 
 
@@ -104,10 +104,10 @@ class SQLiteProjectionTests(unittest.TestCase):
             inspect(new_ark, self.db)
         path = self.ark / "objects" / (self.subject.object_id[7:] + ".json")
         path.write_bytes(b"{}\n")
-        with self.assertRaises(ValueError):
+        with self.assertRaises(WorldContinuityError):
             inspect(self.ark, self.db)
         missing = self.output / "failed.sqlite3"
-        with self.assertRaises(ValueError):
+        with self.assertRaises(WorldContinuityError):
             rebuild(self.ark, missing)
         self.assertFalse(missing.exists())
 

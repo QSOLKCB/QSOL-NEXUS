@@ -7,7 +7,6 @@ from __future__ import annotations
 from contextlib import closing
 import os
 from pathlib import Path
-import re
 import sqlite3
 import stat
 import tempfile
@@ -23,7 +22,6 @@ from .world_lattice import (
 
 PROTOCOL = "nexus-sqlite-projection/1"
 MAX_RESULTS = 200
-_REF = re.compile(r"object:[0-9a-f]{64}")
 _TYPES = frozenset({
     "council_session", "evidence_snapshot", "world_relation",
     "world_hypothesis", "world_experiment", "world_imported_object",

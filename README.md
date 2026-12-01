@@ -60,6 +60,10 @@ Foreign objects imported from a portable bundle are preserved in quarantine wrap
 
 > **Import is not authority. Persistence is not epistemic privilege.**
 
+### SQLite persistent observatory
+
+The optional local [SQLite projection](docs/SQLITE_PROJECTION.md) indexes verified World Ark metadata and historical LATTICE presence, without copying payload text or changing canonical history. It is rebuildable, source-bound, private, and has no evidence or governance authority. It does not connect the public website to the runtime.
+
 ### Remote operator
 
 The Rust `nexus-remote-setup` surface supports non-secret auth-profile inspection, xAI model discovery, and ephemeral mixed xAI/Ollama/mock rosters. It never accepts raw credentials.

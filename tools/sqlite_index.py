@@ -11,6 +11,7 @@ import sys
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 from nexus_runtime.sqlite_index import inspect, rebuild
+from nexus_runtime.world_continuity import WorldContinuityError
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -35,7 +36,7 @@ def main(argv: list[str] | None = None) -> int:
                 args.ark, args.db, query=getattr(args, "query", None),
                 address=getattr(args, "address", None), limit=getattr(args, "limit", 50),
             )
-    except (OSError, ValueError, sqlite3.Error) as exc:
+    except (OSError, ValueError, sqlite3.Error, WorldContinuityError) as exc:
         # Do not echo source content, SQL or private paths on failure.
         print(json.dumps({"status": "error", "error_type": type(exc).__name__}))
         return 2
