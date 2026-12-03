@@ -5,7 +5,6 @@ No live WorldStore writes, payload copying, network access or authority.
 from __future__ import annotations
 
 from contextlib import closing
-import hashlib
 import os
 from pathlib import Path
 import sqlite3
@@ -60,13 +59,8 @@ _TABLES = (
     ),
 )
 
+_STAGING_PREFIX = ".nexus-index-"
 _STAGING_SUFFIX = ".tmp"
-
-
-def _staging_prefix(target: Path) -> str:
-    # Bind the reserved name to this target without embedding glob characters
-    # or exceeding the filesystem's filename limit.
-    return ".nexus-index-" + hashlib.sha256(os.fsencode(target.name)).hexdigest() + "-"
 
 
 class _ArkObjects:
@@ -139,7 +133,7 @@ def _recover_staging_link(path: Path, info: os.stat_result) -> None:
     # A process can exit between link() and unlink(). Account for *both*
     # links in the private directory before removing only the staging name.
     if info.st_nlink == 2:
-        for stage in path.parent.glob(f"{_staging_prefix(path)}*{_STAGING_SUFFIX}"):
+        for stage in path.parent.glob(f"{_STAGING_PREFIX}*{_STAGING_SUFFIX}"):
             if os.path.samestat(stage.lstat(), info):
                 _reject_sidecars(stage)
                 stage.unlink()
@@ -199,7 +193,7 @@ def rebuild(ark_root: str | Path, database: str | Path) -> dict[str, Any]:
     ark = Path(ark_root).absolute()
     target = _destination(ark, Path(database), existing=False)
     metadata, rows = _source(ark)
-    fd, temporary = tempfile.mkstemp(prefix=_staging_prefix(target), suffix=_STAGING_SUFFIX, dir=target.parent)
+    fd, temporary = tempfile.mkstemp(prefix=_STAGING_PREFIX, suffix=_STAGING_SUFFIX, dir=target.parent)
     os.close(fd)
     staging = Path(temporary)
     try:

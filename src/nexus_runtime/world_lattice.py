@@ -553,8 +553,8 @@ class WorldLatticeService:
         if payload.get("transition") != expected_transition:
             raise _fail("world_lattice_history_invalid", "world-presence transition/object type mismatch")
         sequence = payload.get("sequence")
-        if type(sequence) is not int or not 0 <= sequence < MAX_WORLD_PRESENCE_LINEAGE:
-            raise _fail("world_lattice_history_invalid", "world-presence sequence is outside the lineage limit")
+        if type(sequence) is not int or sequence < 0:
+            raise _fail("world_lattice_history_invalid", "world-presence sequence must be a non-negative integer")
         subject_ref = payload.get("subject_object_ref")
         if not isinstance(subject_ref, str) or _OBJECT_REF_RE.fullmatch(subject_ref) is None:
             raise _fail("world_lattice_history_invalid", "world-presence subject reference is invalid")
@@ -664,7 +664,7 @@ class WorldLatticeService:
             },
         )
 
-    def _validate_transition(self, event: Any, previous: Any | None) -> None:
+    def _validate_inventory_transition(self, event: Any, previous: Any | None) -> None:
         p = event.payload
         detail = p["transition_detail"]
         if previous is None:
@@ -682,10 +682,7 @@ class WorldLatticeService:
                 raise _fail("world_lattice_history_invalid", "world-presence predecessor mismatch")
             reference = p["lattice_reference"]
             if p["transition"] == "moved":
-                if p["region_id"] == old["region_id"] or (
-                    p["geometry"]["topology_ref"] == self._geometry_identity()["topology_ref"]
-                    and self.geometry.distance(old["region_id"], p["region_id"]) != 1
-                ):
+                if self.geometry.distance(old["region_id"], p["region_id"]) != 1:
                     raise _fail("world_lattice_history_invalid", "world.move requires adjacent regions")
                 expected = _move_detail(old, p["region_id"], reference)
             elif p["transition"] == "lattice_migrated":
@@ -711,6 +708,8 @@ class WorldLatticeService:
     def validate_inventory_event(self, event: Any) -> None:
         """Validate one event and edge when every reserved event in an inventory is checked."""
         self._validate_event_fields(event)
+        if event.payload["sequence"] >= MAX_WORLD_PRESENCE_LINEAGE:
+            raise _fail("world_lattice_history_invalid", "world-presence sequence is outside the lineage limit")
         # A historical name need not be today's name. The topology digest and
         # semantics, not that label, determine which region graph we can verify.
         recorded = event.payload["geometry"]
@@ -719,7 +718,7 @@ class WorldLatticeService:
             raise _fail("world_lattice_history_invalid", "unsupported world-presence topology")
         previous_ref = event.payload["previous_presence_ref"]
         previous = self._inspect_presence_event(previous_ref) if previous_ref is not None else None
-        self._validate_transition(event, previous)
+        self._validate_inventory_transition(event, previous)
 
     def presence(self, event_ref: str) -> dict[str, Any]:
         lineage: list[Any] = []
@@ -740,7 +739,33 @@ class WorldLatticeService:
 
         lineage.reverse()
         for index, event in enumerate(lineage):
-            self._validate_transition(event, lineage[index - 1] if index else None)
+            payload = event.payload
+            if payload["sequence"] != index:
+                raise _fail("world_lattice_history_invalid", "world-presence sequence is discontinuous")
+            if index == 0:
+                if payload["transition"] != "placed" or payload["previous_presence_ref"] is not None:
+                    raise _fail("world_lattice_history_invalid", "world-presence lineage must begin with placement")
+                continue
+            previous = lineage[index - 1]
+            if payload["previous_presence_ref"] != previous.object_id:
+                raise _fail("world_lattice_history_invalid", "world-presence lineage predecessor mismatch")
+            if payload["subject_object_ref"] != previous.payload["subject_object_ref"]:
+                raise _fail("world_lattice_history_invalid", "world-presence lineage changes subject identity")
+            if payload["transition"] == "moved":
+                detail = payload["transition_detail"]
+                if detail.get("source_region_id") != previous.payload["region_id"]:
+                    raise _fail("world_lattice_history_invalid", "world.move source region does not match predecessor")
+                if detail.get("source_lattice_identity") != lattice_reference_identity(previous.payload["lattice_reference"]):
+                    raise _fail("world_lattice_history_invalid", "world.move source lattice identity does not match predecessor")
+            elif payload["transition"] == "lattice_migrated":
+                detail = payload["transition_detail"]
+                migrated = detail.get("migrated_reference")
+                if not isinstance(migrated, Mapping):
+                    raise _fail("world_lattice_history_invalid", "migration transition is missing migrated reference")
+                if migrated.get("source_identity") != lattice_reference_identity(previous.payload["lattice_reference"]):
+                    raise _fail("world_lattice_history_invalid", "migration source identity does not match predecessor")
+                if payload["region_id"] != previous.payload["region_id"]:
+                    raise _fail("world_lattice_history_invalid", "lattice migration cannot silently move world region")
 
         current = lineage[-1]
         return {

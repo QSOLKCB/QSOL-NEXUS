@@ -732,8 +732,17 @@ class SQLiteProjectionTests(unittest.TestCase):
             inspect(self.ark, self.db)
         self.assertTrue(stage.exists())
         alias.unlink()
+        # A case-insensitive filesystem can expose the same entry through
+        # either spelling. Exercise the inode-based recovery on POSIX too.
+        original = self.db
+        self.db = self.output / "Observatory.sqlite3"
+        if not self.db.exists():
+            original.rename(self.db)
+        unrelated = self.output / ".nexus-index-unrelated.tmp"
+        unrelated.write_bytes(b"not the snapshot")
         self.assertEqual(inspect(self.ark, self.db)["status"], "verified")
         self.assertFalse(stage.exists())
+        self.assertEqual(unrelated.read_bytes(), b"not the snapshot")
         self.assertEqual(self.db.stat().st_nlink, 1)
         with self.assertRaises(FileExistsError):
             rebuild(self.ark, self.db)
