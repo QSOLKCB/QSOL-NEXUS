@@ -5,6 +5,7 @@ on:
     paths:
       - '.github/workflows/extension-hardening.yml'
       - 'contracts/**'
+      - 'README4AI.md'
       - 'docs/POST_STABLE_EXTENSION_HARDENING.md'
       - 'release/post_stable_extension_*.json'
       - 'release/nexus_2_1_1_*.json'
@@ -14,6 +15,7 @@ on:
       - 'src/nexus_runtime/persistent_world_api.py'
       - 'src/nexus_runtime/three_minds.py'
       - 'src/nexus_runtime/world_lattice.py'
+      - 'src/nexus_runtime/sqlite_index.py'
       - 'tests/test_instruments.py'
       - 'tests/test_release_candidate.py'
       - 'tests/test_release_hardening*.py'
@@ -46,6 +48,9 @@ jobs:
           fetch-depth: 0
           fetch-tags: true
           persist-credentials: false
+
+      - name: Check current-tree contract bundle independently of the historical release
+        run: python3 tools/nexus_extension_hardening.py --contract-bundle-only
 
       - name: Initialize job-unique report path
         shell: bash
