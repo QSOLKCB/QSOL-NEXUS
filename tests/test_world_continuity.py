@@ -603,6 +603,41 @@ class SQLiteProjectionTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             rebuild(self.ark, self.root / "world" / "bad.sqlite3")
 
+    def test_publication_syncs_a_writable_file_before_link(self):
+        fsync = os.fsync
+
+        def sync_writable(fd: int) -> None:
+            os.write(fd, b"")  # Fails on a read-only descriptor without changing the bytes.
+            self.assertFalse(self.db.exists())
+            fsync(fd)
+
+        with mock.patch("os.fsync", side_effect=sync_writable) as sync:
+            rebuild(self.ark, self.db)
+        sync.assert_called_once()
+
+    def test_interrupted_publication_recovers_only_the_staging_link(self):
+        with mock.patch.object(Path, "unlink", side_effect=OSError("interrupted after link")):
+            with self.assertRaises(OSError):
+                rebuild(self.ark, self.db)
+        self.assertEqual(self.db.stat().st_nlink, 2)
+        stage, = self.output.glob(".nexus-index-*.tmp")
+        alias = self.output / "another.sqlite3"
+        os.link(self.db, alias)
+        with self.assertRaisesRegex(ValueError, "hard link"):
+            inspect(self.ark, self.db)
+        self.assertTrue(stage.exists())
+        alias.unlink()
+        self.assertEqual(inspect(self.ark, self.db)["status"], "verified")
+        self.assertFalse(stage.exists())
+        self.assertEqual(self.db.stat().st_nlink, 1)
+        with self.assertRaises(FileExistsError):
+            rebuild(self.ark, self.db)
+
+        os.link(self.db, alias)
+        with self.assertRaisesRegex(ValueError, "hard link"):
+            inspect(self.ark, self.db)
+        self.assertTrue(alias.exists())
+
     def test_tamper_and_injection(self):
         rebuild(self.ark, self.db)
         self.assertEqual(inspect(self.ark, self.db, query="' OR 1=1 --")["matches"], [])

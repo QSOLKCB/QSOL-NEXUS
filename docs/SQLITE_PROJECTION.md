@@ -31,7 +31,10 @@ uv run python tools/sqlite_index.py --ark /private/ark-001 --db "$HOME/.nexus-in
 The source and database must not be changed concurrently; this is an immutable
 snapshot workflow, not a live database. Rebuild publishes a new filename via
 same-directory atomic no-clobber hard link after a committed SQLite transaction.
-It requires a filesystem supporting hard links. Remove a discarded derived
+It requires a filesystem supporting hard links. If publication stops after the
+link but before staging cleanup, the next inspection removes the reserved
+staging name only if it accounts for the snapshot's sole extra link in the
+private directory. Other hard links are rejected. Remove a discarded derived
 snapshot explicitly or choose a new filename. Do not place the database in a
 repository, public web root or canonical storage directory. POSIX owner-only
 permissions are enforced; on Windows the operator must secure directory ACLs.

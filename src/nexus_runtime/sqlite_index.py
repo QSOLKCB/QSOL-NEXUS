@@ -5,6 +5,7 @@ No live WorldStore writes, payload copying, network access or authority.
 from __future__ import annotations
 
 from contextlib import closing
+import hashlib
 import os
 from pathlib import Path
 import sqlite3
@@ -39,10 +40,32 @@ _SCHEMA = (
 )
 
 _TABLES = (
-    ("index_manifest", "key, value", "key"),
-    ("world_objects", "object_ref, category", "object_ref"),
-    ("lattice_presence", "event_ref, subject_ref, profile_id, address, previous_ref", "event_ref"),
+    (
+        "index_manifest",
+        "INSERT INTO index_manifest (key, value) VALUES (?, ?)",
+        "SELECT key, value FROM index_manifest ORDER BY key",
+    ),
+    (
+        "world_objects",
+        "INSERT INTO world_objects (object_ref, category) VALUES (?, ?)",
+        "SELECT object_ref, category FROM world_objects ORDER BY object_ref",
+    ),
+    (
+        "lattice_presence",
+        "INSERT INTO lattice_presence (event_ref, subject_ref, profile_id, address, previous_ref) "
+        "VALUES (?, ?, ?, ?, ?)",
+        "SELECT event_ref, subject_ref, profile_id, address, previous_ref "
+        "FROM lattice_presence ORDER BY event_ref",
+    ),
 )
+
+_STAGING_SUFFIX = ".tmp"
+
+
+def _staging_prefix(target: Path) -> str:
+    # Bind the reserved name to this target without embedding glob characters
+    # or exceeding the filesystem's filename limit.
+    return ".nexus-index-" + hashlib.sha256(os.fsencode(target.name)).hexdigest() + "-"
 
 
 def _source(ark: Path) -> tuple[dict[str, Any], dict[str, list[tuple]]]:
@@ -100,6 +123,26 @@ def _source(ark: Path) -> tuple[dict[str, Any], dict[str, list[tuple]]]:
     }
 
 
+def _reject_sidecars(path: Path) -> None:
+    for suffix in ("-wal", "-shm", "-journal"):
+        sidecar = Path(str(path) + suffix)
+        if sidecar.exists() or sidecar.is_symlink():
+            raise ValueError("SQLite sidecars are forbidden for immutable snapshots")
+
+
+def _recover_staging_link(path: Path, info: os.stat_result) -> None:
+    # A process can exit between link() and unlink(). Account for *both*
+    # links in the private directory before removing only the staging name.
+    if info.st_nlink == 2:
+        for stage in path.parent.glob(f"{_staging_prefix(path)}*{_STAGING_SUFFIX}"):
+            if os.path.samestat(stage.lstat(), info):
+                _reject_sidecars(stage)
+                stage.unlink()
+                break
+    if path.lstat().st_nlink != 1:
+        raise ValueError("database has an unexpected hard link")
+
+
 def _destination(ark: Path, database: Path, *, existing: bool) -> Path:
     path = database.absolute()
     parent = path.parent
@@ -120,18 +163,17 @@ def _destination(ark: Path, database: Path, *, existing: bool) -> Path:
         raise ValueError("database filename must end in .sqlite3")
     if path.is_symlink():
         raise ValueError("database must not be a symbolic link")
+    _reject_sidecars(path)
     if existing:
-        info = path.stat()
-        if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
-            raise ValueError("database must be a regular, unlinked snapshot file")
+        info = path.lstat()
+        if not stat.S_ISREG(info.st_mode):
+            raise ValueError("database must be a regular snapshot file")
         if os.name != "nt" and (info.st_uid != os.getuid() or stat.S_IMODE(info.st_mode) & 0o077):
             raise ValueError("database must be owner-only")
+        if info.st_nlink != 1:
+            _recover_staging_link(path, info)
     elif path.exists():
         raise FileExistsError("snapshot already exists; choose a new filename")
-    for suffix in ("-wal", "-shm", "-journal"):
-        sidecar = Path(str(path) + suffix)
-        if sidecar.exists() or sidecar.is_symlink():
-            raise ValueError("SQLite sidecars are forbidden for immutable snapshots")
     return path
 
 
@@ -152,21 +194,18 @@ def rebuild(ark_root: str | Path, database: str | Path) -> dict[str, Any]:
     ark = Path(ark_root).absolute()
     target = _destination(ark, Path(database), existing=False)
     metadata, rows = _source(ark)
-    fd, temporary = tempfile.mkstemp(prefix=".nexus-index-", dir=target.parent)
+    fd, temporary = tempfile.mkstemp(prefix=_staging_prefix(target), suffix=_STAGING_SUFFIX, dir=target.parent)
     os.close(fd)
     staging = Path(temporary)
     try:
         with closing(sqlite3.connect(staging)) as db:
             with db:
                 _create_schema(db)
-                for table, columns, _ in _TABLES:
-                    placeholders = ", ".join("?" for _ in columns.split(","))
-                    db.executemany(
-                        f"INSERT INTO {table} ({columns}) VALUES ({placeholders})", rows[table]
-                    )
+                for table, insert_sql, _ in _TABLES:
+                    db.executemany(insert_sql, rows[table])
                 if db.execute("PRAGMA foreign_key_check").fetchone() is not None:
                     raise ValueError("projection has invalid references")
-        with staging.open("rb") as handle:
+        with staging.open("r+b") as handle:
             os.fsync(handle.fileno())
         # Same-directory hard link provides atomic no-clobber publication.
         os.link(staging, target)
@@ -205,9 +244,8 @@ def inspect(
                 raise ValueError("unexpected SQLite schema")
         if db.execute("PRAGMA integrity_check").fetchall() != [("ok",)]:
             raise ValueError("SQLite integrity check failed")
-        for table, columns, ordering in _TABLES:
-            # SQL structure is constant; user input is always bound.
-            actual = db.execute(f"SELECT {columns} FROM {table} ORDER BY {ordering}")
+        for table, _, select_sql in _TABLES:
+            actual = db.execute(select_sql)
             for row in rows[table]:
                 if actual.fetchone() != row:
                     raise ValueError("SQLite projection differs from verified Ark")
