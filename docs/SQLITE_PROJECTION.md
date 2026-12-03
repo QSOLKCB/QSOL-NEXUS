@@ -47,8 +47,9 @@ permissions are enforced; on Windows the operator must secure directory ACLs.
   types collapse to `other`. Foreign import wrappers remain wrappers.
 - `lattice_presence`: historical event, subject, profile, address and predecessor
   references. Every reserved event must satisfy the LATTICE event, subject
-  binding and predecessor rules for the supported geometry, or the whole
-  projection fails. Independent roots and branches are allowed. A row is not
+  binding and predecessor rules for the supported topology, or the whole
+  projection fails. Historical geometry names may differ: the topology
+  digest and semantics must match. Independent roots and branches are allowed. A row is not
   current occupancy; use NEXUS presence inspection for a particular lineage.
 - Rebuild and inspection accept at most **10,000 recognized objects** per Ark.
   The verifier checks the manifest count before traversing object files or

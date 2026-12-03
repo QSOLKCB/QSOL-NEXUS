@@ -17,6 +17,7 @@ from unittest import mock
 from nexus_runtime import NexusAPI, WorldContinuityNexusAPI
 from nexus_runtime.canonical import canonical_json, sha256_ref
 from nexus_runtime.civilization_api import CivilizationNexusAPI
+from nexus_runtime.geometry import DEFAULT_WORLD_GEOMETRY, WorldGeometry
 from nexus_runtime.sqlite_index import inspect, rebuild
 from nexus_runtime.world import WorldStore
 from nexus_runtime.world_continuity import (
@@ -642,6 +643,19 @@ class SQLiteProjectionTests(unittest.TestCase):
             self.assertFalse(target.exists())
             with self.assertRaises(WorldContinuityError):
                 inspect(self.ark, self.db)
+
+    def test_historical_geometry_name_does_not_change_the_verified_topology(self):
+        regions = tuple(
+            DEFAULT_WORLD_GEOMETRY.region(row["region_id"]) for row in DEFAULT_WORLD_GEOMETRY.snapshot()["regions"]
+        )
+        service = WorldLatticeService(self.world, WorldGeometry(regions, geometry_id="historical-name"))
+        placed = service.place(self.subject.object_id, "observatory", self.reference)
+        moved = service.move(self.subject.object_id, placed.object_id, "archive", self.reference)
+        ark = self.root / "historical-name"
+        self.world.create_ark(ark)
+        rebuild(ark, self.db)
+        records = inspect(ark, self.db, address=self.reference["address"])["presence_history"]
+        self.assertIn(moved.object_id, {r["event_ref"] for r in records})
 
     def test_search_and_cell_pages_are_complete_in_declared_reference_order(self):
         moved = self.lattice.move(self.subject.object_id, self.event.object_id, "archive", self.reference)

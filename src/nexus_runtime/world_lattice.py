@@ -683,7 +683,7 @@ class WorldLatticeService:
             reference = p["lattice_reference"]
             if p["transition"] == "moved":
                 if p["region_id"] == old["region_id"] or (
-                    p["geometry"] == self._geometry_identity()
+                    p["geometry"]["topology_ref"] == self._geometry_identity()["topology_ref"]
                     and self.geometry.distance(old["region_id"], p["region_id"]) != 1
                 ):
                     raise _fail("world_lattice_history_invalid", "world.move requires adjacent regions")
@@ -711,7 +711,12 @@ class WorldLatticeService:
     def validate_inventory_event(self, event: Any) -> None:
         """Validate one event and edge when every reserved event in an inventory is checked."""
         self._validate_event_fields(event)
-        self._require_current_geometry(event)
+        # A historical name need not be today's name. The topology digest and
+        # semantics, not that label, determine which region graph we can verify.
+        recorded = event.payload["geometry"]
+        supported = self._geometry_identity()
+        if any(recorded[key] != supported[key] for key in ("topology_ref", "semantics")):
+            raise _fail("world_lattice_history_invalid", "unsupported world-presence topology")
         previous_ref = event.payload["previous_presence_ref"]
         previous = self._inspect_presence_event(previous_ref) if previous_ref is not None else None
         self._validate_transition(event, previous)
