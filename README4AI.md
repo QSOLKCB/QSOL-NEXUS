@@ -94,12 +94,15 @@
   "sqlite_projection": {
     "protocol": "nexus-sqlite-projection/1",
     "source": "verified_world_ark_only",
+    "max_source_objects": 10000,
     "canonical": false,
     "authority_effect": "none",
     "payload_text": false,
     "freshness": "historical_ark_snapshot",
     "publication": "local_owner_only_new_file_no_clobber",
     "query_verification": "exact_schema_and_logical_rows_against_verified_ark",
+    "cell_order": "event_ref_asc_not_chronological",
+    "pagination": "has_more_and_exclusive_next_after",
     "remote_access": false
   },
   "operation_replay": {

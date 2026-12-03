@@ -1,6 +1,7 @@
 {
   "protocol": "nexus-sqlite-projection/1",
   "source": "verified_world_ark_only",
+  "max_source_objects": 10000,
   "canonical": false,
   "authority_effect": "none",
   "freshness": "historical_ark_snapshot",
@@ -8,7 +9,10 @@
   "query": {
     "max_results": 200,
     "metadata_search": "literal_case_sensitive_substring",
-    "cell": "exact_address_historical_events"
+    "cell": "exact_address_historical_events",
+    "search_order": "object_ref_asc",
+    "cell_order": "event_ref_asc_not_chronological",
+    "pagination": "has_more_and_exclusive_next_after"
   },
   "tables": [
     "index_manifest",

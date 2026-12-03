@@ -57,7 +57,14 @@ permissions are enforced; on Windows the operator must secure directory ACLs.
 - No raw payload, prompts, credentials, votes, free text, or provenance bodies
   are copied. Metadata and hashes can still be sensitive; nothing is public.
 - Search is a literal case-sensitive substring of reference/category, not SQL
-  or full-text search. Address lookup is exact; both are bounded to 200 rows.
+  or full-text search. Address lookup is exact. Each page contains at most
+  200 rows (default 50). If `has_more` is true, repeat the same lookup on
+  the same snapshot with `--after` set to `next_after` (exclusive). The last
+  page returns `has_more: false` and `next_after: null`, even when it is full.
+- `result_order` is ascending object reference for search. `presence_history`
+  is an event set in ascending **event reference**, **not chronological**
+  order. Subjects and branches have no common LATTICE sequence; a limited
+  page is not the earliest or latest visit to a cell.
 - Every query checks exact schema, SQLite integrity and logical rows against the
   verified source. This costs a full Ark verification and is intentionally not
   a latency-optimized live service. Physical SQLite bytes are not promised

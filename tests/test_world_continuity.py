@@ -7,6 +7,8 @@ import json
 import os
 from pathlib import Path
 import sqlite3
+import subprocess
+import sys
 import tempfile
 import threading
 import unittest
@@ -640,6 +642,43 @@ class SQLiteProjectionTests(unittest.TestCase):
             self.assertFalse(target.exists())
             with self.assertRaises(WorldContinuityError):
                 inspect(self.ark, self.db)
+
+    def test_search_and_cell_pages_are_complete_in_declared_reference_order(self):
+        moved = self.lattice.move(self.subject.object_id, self.event.object_id, "archive", self.reference)
+        ark = self.root / "multi-event"
+        self.world.create_ark(ark)
+        rebuild(ark, self.db)
+        refs = [self.event.object_id, moved.object_id]
+        cli = Path(__file__).parents[1] / "tools/sqlite_index.py"
+        for command, args, key, column, order, expected in (
+            ("search", {"query": "object:"}, "matches", "object_ref", "object_ref_asc",
+             [self.subject.object_id, self.wrapper.object_id, *refs]),
+            ("cell", {"address": self.reference["address"]}, "presence_history", "event_ref",
+             "event_ref_asc_not_chronological", refs),
+        ):
+            with self.subTest(command=command):
+                first = inspect(ark, self.db, **args, limit=1)
+                self.assertEqual(first["result_order"], order)
+                self.assertTrue(first["has_more"])
+                self.assertEqual(first["next_after"], first[key][0][column])
+                # The last page has exactly the requested size, but no more matches.
+                proc = subprocess.run(
+                    [sys.executable, str(cli), "--ark", str(ark), "--db", str(self.db), command,
+                     *args.values(), "--limit", str(len(expected) - 1), "--after", first["next_after"]],
+                    capture_output=True, text=True, check=True,
+                )
+                last = json.loads(proc.stdout)
+                self.assertFalse(last["has_more"])
+                self.assertIsNone(last["next_after"])
+                self.assertEqual([r[column] for r in first[key] + last[key]], sorted(expected))
+                empty = inspect(ark, self.db, **args, after=max(expected))
+                self.assertEqual(empty[key], [])
+                self.assertFalse(empty["has_more"])
+                self.assertIsNone(empty["next_after"])
+        with self.assertRaises(ValueError):
+            inspect(ark, self.db, query="object:", after="not a reference")
+        with self.assertRaises(ValueError):
+            inspect(ark, self.db, after=self.subject.object_id)
 
     def test_no_clobber_and_source_unchanged(self):
         before = {p: p.read_bytes() for p in self.ark.rglob("*") if p.is_file()}

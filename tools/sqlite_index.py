@@ -23,10 +23,11 @@ def main(argv: list[str] | None = None) -> int:
         sub.add_parser(name)
     search = sub.add_parser("search")
     search.add_argument("query")
-    search.add_argument("--limit", type=int, default=50)
     cell = sub.add_parser("cell")
     cell.add_argument("address")
-    cell.add_argument("--limit", type=int, default=50)
+    for command in (search, cell):
+        command.add_argument("--limit", type=int, default=50)
+        command.add_argument("--after", help="exclusive next_after reference from the preceding page")
     args = parser.parse_args(argv)
     try:
         if args.command == "rebuild":
@@ -35,6 +36,7 @@ def main(argv: list[str] | None = None) -> int:
             result = inspect(
                 args.ark, args.db, query=getattr(args, "query", None),
                 address=getattr(args, "address", None), limit=getattr(args, "limit", 50),
+                after=getattr(args, "after", None),
             )
     except (OSError, ValueError, sqlite3.Error, WorldContinuityError) as exc:
         # Do not echo source content, SQL or private paths on failure.

@@ -64,6 +64,8 @@ Foreign objects imported from a portable bundle are preserved in quarantine wrap
 
 The optional local [SQLite projection](docs/SQLITE_PROJECTION.md) indexes verified World Ark metadata and historical LATTICE presence, without copying payload text or changing canonical history. It is rebuildable, source-bound, private, and has no evidence or governance authority. It does not connect the public website to the runtime.
 
+Snapshots accept up to 10,000 recognized objects. Search and address lookups report whether another page exists; address matches are ordered by event reference, not by time.
+
 ### Remote operator
 
 The Rust `nexus-remote-setup` surface supports non-secret auth-profile inspection, xAI model discovery, and ephemeral mixed xAI/Ollama/mock rosters. It never accepts raw credentials.

@@ -219,6 +219,35 @@ def rebuild(ark_root: str | Path, database: str | Path) -> dict[str, Any]:
     return {"status": "built", **metadata}
 
 
+def _query_page(
+    db: sqlite3.Connection, query: str | None, address: str | None, limit: int, after: str
+) -> dict[str, Any]:
+    if query is not None:
+        key, order = "matches", "object_ref_asc"
+        columns = ("object_ref", "category")
+        cursor = db.execute(
+            "SELECT object_ref, category FROM world_objects WHERE object_ref > ? "
+            "AND (instr(object_ref, ?) > 0 OR instr(category, ?) > 0) ORDER BY object_ref LIMIT ?",
+            (after, query, query, limit + 1),
+        )
+    else:
+        key, order = "presence_history", "event_ref_asc_not_chronological"
+        columns = ("event_ref", "subject_ref", "profile_id", "address", "previous_ref")
+        cursor = db.execute(
+            "SELECT event_ref, subject_ref, profile_id, address, previous_ref FROM lattice_presence "
+            "WHERE address = ? AND event_ref > ? ORDER BY event_ref LIMIT ?",
+            (address, after, limit + 1),
+        )
+    rows = cursor.fetchall()
+    has_more = len(rows) > limit
+    return {
+        key: [dict(zip(columns, row)) for row in rows[:limit]],
+        "result_order": order,
+        "has_more": has_more,
+        "next_after": rows[limit - 1][0] if has_more else None,
+    }
+
+
 def inspect(
     ark_root: str | Path,
     database: str | Path,
@@ -226,6 +255,7 @@ def inspect(
     query: str | None = None,
     address: str | None = None,
     limit: int = 50,
+    after: str | None = None,
 ) -> dict[str, Any]:
     """Verify the exact source and all logical rows before returning results."""
     if type(limit) is not int or not 1 <= limit <= MAX_RESULTS:
@@ -236,6 +266,10 @@ def inspect(
         raise ValueError("address must contain 1 to 71 characters")
     if query is not None and address is not None:
         raise ValueError("select either metadata search or address history")
+    if after is not None:
+        if query is None and address is None:
+            raise ValueError("after requires a search or address lookup")
+        WorldStore._validate_object_ref(after)
     ark = Path(ark_root).absolute()
     target = _destination(ark, Path(database), existing=True)
     metadata, rows = _source(ark)
@@ -257,23 +291,6 @@ def inspect(
             if actual.fetchone() is not None:
                 raise ValueError("SQLite projection contains extra rows")
         result = {"status": "verified", **metadata}
-        if query is not None:
-            cursor = db.execute(
-                "SELECT object_ref, category FROM world_objects "
-                "WHERE instr(object_ref, ?) > 0 OR instr(category, ?) > 0 "
-                "ORDER BY object_ref LIMIT ?", (query, query, limit)
-            )
-            result["matches"] = [
-                {"object_ref": ref, "category": category} for ref, category in cursor
-            ]
-        if address is not None:
-            cursor = db.execute(
-                "SELECT event_ref, subject_ref, profile_id, address, previous_ref "
-                "FROM lattice_presence WHERE address = ? ORDER BY event_ref LIMIT ?",
-                (address, limit),
-            )
-            result["presence_history"] = [
-                dict(zip(("event_ref", "subject_ref", "profile_id", "address", "previous_ref"), row))
-                for row in cursor
-            ]
+        if query is not None or address is not None:
+            result.update(_query_page(db, query, address, limit, after or ""))
     return result

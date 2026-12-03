@@ -2,6 +2,10 @@
 
 All notable changes to QSOL NEXUS are documented here.
 
+## Unreleased
+
+- Add a private, rebuildable SQLite index for verified World Ark metadata, with paged reference/category search and nonchronological LATTICE address lookup. The index contains no payload text and grants no authority.
+
 ## 2.1.1 — Release candidate
 
 - preserve the frozen `v2.0.0` software/formalization/publication identity and the historical `v2.1.0 -> 839303ea512631e527073682343341742cead975` tag rather than moving or rewriting either tag;
