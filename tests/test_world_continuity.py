@@ -23,7 +23,7 @@ from nexus_runtime.world_continuity import (
     ContinuityWorldStore,
     WorldContinuityError,
 )
-from nexus_runtime.world_lattice import LATTICE_PROFILE_ID
+from nexus_runtime.world_lattice import LATTICE_PROFILE_ID, WorldLatticeError, WorldLatticeService
 
 
 class WorldContinuityTests(unittest.TestCase):
@@ -548,18 +548,14 @@ class SQLiteProjectionTests(unittest.TestCase):
         self.wrapper = self.world.create_object(
             "world_imported_object", {"source": {"object_type": "council_session", "secret": "PRIVATE TEXT"}}
         )
-        self.event = self.world.create_object("world_presence_placement", {
-            "schema_version": "nexus-world-presence/1",
-            "authority_effect": "none",
-            "subject_object_ref": self.subject.object_id,
-            "previous_presence_ref": None,
-            "lattice_reference": {
-                "protocol": "qsol-lattice-reference/1",
-                "profile_id": LATTICE_PROFILE_ID,
-                "address": "L[1,2,0]",
-                "authority": "storage-only",
-            },
-        })
+        self.lattice = WorldLatticeService(self.world)
+        self.reference = {
+            "protocol": "qsol-lattice-reference/1",
+            "profile_id": LATTICE_PROFILE_ID,
+            "address": "L[1,2,0]",
+            "authority": "storage-only",
+        }
+        self.event = self.lattice.place(self.subject.object_id, "observatory", self.reference)
         # Valid bytes in the primary directory are not necessarily committed history.
         self.orphan = WorldStore(self.root / "world").create_object("council_session", {})
         self.ark = self.root / "ark"
@@ -588,6 +584,62 @@ class SQLiteProjectionTests(unittest.TestCase):
                          self.event.object_id)
         if os.name != "nt":
             self.assertEqual(self.db.stat().st_mode & 0o077, 0)
+
+    def test_reserved_objects_must_be_valid_presence_events_and_edges(self):
+        moved = self.lattice.move(self.subject.object_id, self.event.object_id, "archive", self.reference)
+        migration = json.loads(
+            (Path(__file__).parents[1] / "fixtures/lattice/nexus-consumer-v1.json").read_text(encoding="utf-8")
+        )["migration"]
+        migration.update(mode="identity", mappings=[])
+        migrated = self.lattice.migrate(self.subject.object_id, moved.object_id, migration)
+        good_ark = self.root / "with-history"
+        self.world.create_ark(good_ark)
+        self.assertEqual(rebuild(good_ark, self.db)["presence_event_count"], 3)
+        provenance = self.event.provenance
+        cases = [
+            ("provenance", self.event, {}, {}),
+            ("transition", self.event, {"transition": "moved"}, provenance),
+            ("required-field", self.event, {"extra": True}, provenance),
+            ("subject-binding", self.event, {"lattice_reference": self.reference}, provenance),
+            ("placement-detail", self.event, {"transition_detail": {}}, provenance),
+            ("geometry", self.event, {"geometry": {**self.event.payload["geometry"], "topology_ref": "unknown"}}, provenance),
+            ("second-placement", self.event, {"sequence": 1, "previous_presence_ref": self.event.object_id}, provenance),
+            ("wrong-predecessor", moved, {"previous_presence_ref": self.subject.object_id}, provenance),
+            ("missing-predecessor", moved, {"previous_presence_ref": "object:" + "0" * 64}, provenance),
+            ("sequence-gap", moved, {"sequence": 2}, provenance),
+            ("nonadjacent", moved, {"region_id": "upside_down"}, provenance),
+            ("move-detail", moved, {"transition_detail": {**moved.payload["transition_detail"], "hop_distance": True}}, provenance),
+            ("migration-detail", migrated, {"transition_detail": {}}, provenance),
+        ]
+        for label, event, changes, actor in cases:
+            with self.subTest(label=label):
+                # Each Ark has one malformed event, independently committed and hash-valid.
+                directory = self.root / label
+                store = WorldStore(directory)
+                for obj in (self.subject, self.event, moved):
+                    store.create_object(obj.object_type, obj.payload, obj.provenance)
+                store.create_object(event.object_type, {**event.payload, **changes}, actor)
+                ark = self.root / (label + "-ark")
+                ContinuityWorldStore(directory).create_ark(ark)
+                target = self.output / "invalid.sqlite3"
+                with self.assertRaises(WorldLatticeError):
+                    rebuild(ark, target)
+                self.assertFalse(target.exists())
+                with self.assertRaises(WorldLatticeError):
+                    inspect(ark, self.db)
+
+    def test_projection_source_object_limit(self):
+        with mock.patch("nexus_runtime.sqlite_index.MAX_SOURCE_OBJECTS", 3):
+            rebuild(self.ark, self.db)
+            self.assertEqual(inspect(self.ark, self.db)["object_count"], 3)
+        with mock.patch("nexus_runtime.sqlite_index.MAX_SOURCE_OBJECTS", 2):
+            target = self.output / "over-limit.sqlite3"
+            with self.assertRaises(WorldContinuityError) as caught:
+                rebuild(self.ark, target)
+            self.assertEqual(caught.exception.code, "world_ark_object_limit")
+            self.assertFalse(target.exists())
+            with self.assertRaises(WorldContinuityError):
+                inspect(self.ark, self.db)
 
     def test_no_clobber_and_source_unchanged(self):
         before = {p: p.read_bytes() for p in self.ark.rglob("*") if p.is_file()}

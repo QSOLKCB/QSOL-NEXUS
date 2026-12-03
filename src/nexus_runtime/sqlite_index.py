@@ -14,15 +14,16 @@ import tempfile
 from typing import Any
 
 from .canonical import canonical_json, sha256_ref
-from .world import WorldStore
+from .world import WorldObject, WorldStore
 from .world_continuity import ContinuityWorldStore
 from .world_lattice import (
     WORLD_LATTICE_RESERVED_OBJECT_TYPES,
-    validate_lattice_reference,
+    WorldLatticeService,
 )
 
 PROTOCOL = "nexus-sqlite-projection/1"
 MAX_RESULTS = 200
+MAX_SOURCE_OBJECTS = 10_000
 _TYPES = frozenset({
     "council_session", "evidence_snapshot", "world_relation",
     "world_hypothesis", "world_experiment", "world_imported_object",
@@ -68,38 +69,42 @@ def _staging_prefix(target: Path) -> str:
     return ".nexus-index-" + hashlib.sha256(os.fsencode(target.name)).hexdigest() + "-"
 
 
+class _ArkObjects:
+    """Read-only LATTICE subject/predecessor lookup restricted to the verified inventory."""
+
+    def __init__(self, ark: Path, refs: list[str]) -> None:
+        self.directory = ark / "objects"
+        self.refs = set(refs)
+
+    def inspect(self, ref: str) -> WorldObject:
+        if ref not in self.refs:
+            raise KeyError(ref)
+        return WorldStore._read_validated(ref, self.directory / (ref[7:] + ".json"))
+
+
 def _source(ark: Path) -> tuple[dict[str, Any], dict[str, list[tuple]]]:
     # The Ark verifier checks the entire manifest chain and exact inventory.
     # Do not scan a live objects directory or use cached WorldStore reads.
-    report = ContinuityWorldStore.verify_ark(ark)
+    report = ContinuityWorldStore.verify_ark(ark, max_objects=MAX_SOURCE_OBJECTS)
     manifest = ContinuityWorldStore._load_ark_manifest(ark)
     if manifest["ark_ref"] != report["ark_ref"]:
         raise ValueError("Ark changed during projection")
-    refs = set(manifest["object_refs"])
+    refs = manifest["object_refs"]  # verify_ark requires sorted, unique references.
+    source = _ArkObjects(ark, refs)
+    lattice = WorldLatticeService(source)
     objects = []
     presence = []
-    categories = {}
-    for ref in sorted(refs):
-        obj = WorldStore._read_validated(ref, ark / "objects" / (ref[7:] + ".json"))
+    for ref in refs:
+        obj = source.inspect(ref)
         category = obj.object_type if obj.object_type in _TYPES else "other"
-        categories[ref] = category
         objects.append((ref, category))
         if category in WORLD_LATTICE_RESERVED_OBJECT_TYPES:
+            lattice.validate_inventory_event(obj)
             p = obj.payload
-            if p.get("schema_version") != "nexus-world-presence/1" or p.get("authority_effect") != "none":
-                raise ValueError("invalid presence event metadata")
-            lattice = validate_lattice_reference(p.get("lattice_reference"))
-            subject = p.get("subject_object_ref")
-            previous = p.get("previous_presence_ref")
-            if not isinstance(subject, str) or subject not in refs:
-                raise ValueError("presence subject absent from Ark")
-            if previous is not None and (not isinstance(previous, str) or previous not in refs):
-                raise ValueError("presence predecessor absent from Ark")
-            presence.append((ref, subject, lattice["profile_id"], lattice["address"], previous))
-    for _, _, _, _, previous in presence:
-        if previous is not None and categories[previous] not in WORLD_LATTICE_RESERVED_OBJECT_TYPES:
-            raise ValueError("presence predecessor is not a presence event")
-    if ContinuityWorldStore.verify_ark(ark) != report:
+            reference = p["lattice_reference"]
+            presence.append((ref, p["subject_object_ref"], reference["profile_id"],
+                             reference["address"], p["previous_presence_ref"]))
+    if ContinuityWorldStore.verify_ark(ark, max_objects=MAX_SOURCE_OBJECTS) != report:
         raise ValueError("Ark changed during projection")
     identity = sha256_ref("sqlite-projection", {
         "protocol": PROTOCOL, "ark_ref": report["ark_ref"],

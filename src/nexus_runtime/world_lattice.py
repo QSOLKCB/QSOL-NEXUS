@@ -37,6 +37,10 @@ _OBJECT_REF_RE = re.compile(r"^object:[0-9a-f]{64}$")
 _SHA256_RE = re.compile(r"^sha256:[0-9a-f]{64}$")
 _PROFILE_VERSION_RE = re.compile(r"^(?P<family>.+)/(?P<major>[1-9][0-9]*)$")
 _EVENT_PROVENANCE = {"actor": "nexus", "subsystem": "world-lattice"}
+_PLACEMENT_DETAIL = {
+    "placement_rule": "explicit-region-plus-storage-only-lattice-reference",
+    "root_uniqueness_claimed": False,
+}
 _TRANSITION_TO_OBJECT_TYPE = {
     "placed": WORLD_PLACEMENT_OBJECT_TYPE,
     "moved": WORLD_MOVE_OBJECT_TYPE,
@@ -123,6 +127,16 @@ def lattice_reference_identity(reference: Mapping[str, Any]) -> dict[str, str]:
     return {
         "profile_id": reference["profile_id"],
         "address": reference["address"],
+    }
+
+
+def _move_detail(previous: Mapping[str, Any], region_id: str, reference: Mapping[str, Any]) -> dict[str, Any]:
+    return {
+        "source_region_id": previous["region_id"],
+        "target_region_id": region_id,
+        "hop_distance": 1,
+        "source_lattice_identity": lattice_reference_identity(previous["lattice_reference"]),
+        "target_lattice_identity": lattice_reference_identity(reference),
     }
 
 
@@ -324,9 +338,15 @@ def migrate_lattice_reference(reference: Any, manifest: Any) -> dict[str, Any]:
     target_reference["profile_id"] = target_profile
     target_reference["address"] = target_address
     validate_lattice_reference(target_reference)
+    return _migrated_reference(manifest["migration_id"], source_reference, target_reference)
+
+
+def _migrated_reference(
+    migration_id: str, source_reference: dict[str, Any], target_reference: dict[str, Any]
+) -> dict[str, Any]:
     return {
         "protocol": LATTICE_MIGRATED_REFERENCE_PROTOCOL,
-        "migration_id": manifest["migration_id"],
+        "migration_id": migration_id,
         "source_identity": lattice_reference_identity(source_reference),
         "target_identity": lattice_reference_identity(target_reference),
         "source_reference": source_reference,
@@ -488,10 +508,7 @@ class WorldLatticeService:
             region_id=region_id,
             lattice_reference=bound,
             previous_presence_ref=None,
-            transition_detail={
-                "placement_rule": "explicit-region-plus-storage-only-lattice-reference",
-                "root_uniqueness_claimed": False,
-            },
+            transition_detail=_PLACEMENT_DETAIL,
         )
 
     def _inspect_presence_event(self, event_ref: str) -> Any:
@@ -503,6 +520,10 @@ class WorldLatticeService:
             raise _fail("world_lattice_history_not_found", "presence event was not found") from exc
         except ValueError as exc:
             raise _fail("world_lattice_history_invalid", str(exc)) from exc
+        self._validate_event_fields(event)
+        return event
+
+    def _validate_event_fields(self, event: Any) -> None:
         expected_transition = None
         for transition, object_type in _TRANSITION_TO_OBJECT_TYPE.items():
             if event.object_type == object_type:
@@ -532,8 +553,8 @@ class WorldLatticeService:
         if payload.get("transition") != expected_transition:
             raise _fail("world_lattice_history_invalid", "world-presence transition/object type mismatch")
         sequence = payload.get("sequence")
-        if type(sequence) is not int or sequence < 0:
-            raise _fail("world_lattice_history_invalid", "world-presence sequence must be a non-negative integer")
+        if type(sequence) is not int or not 0 <= sequence < MAX_WORLD_PRESENCE_LINEAGE:
+            raise _fail("world_lattice_history_invalid", "world-presence sequence is outside the lineage limit")
         subject_ref = payload.get("subject_object_ref")
         if not isinstance(subject_ref, str) or _OBJECT_REF_RE.fullmatch(subject_ref) is None:
             raise _fail("world_lattice_history_invalid", "world-presence subject reference is invalid")
@@ -563,7 +584,6 @@ class WorldLatticeService:
             raise _fail("world_lattice_history_invalid", "transition_detail must be an object")
         if payload.get("authority_effect") != "none":
             raise _fail("world_lattice_history_invalid", "world-presence events cannot create authority")
-        return event
 
     def _require_current_geometry(self, event: Any) -> None:
         if event.payload["geometry"] != self._geometry_identity():
@@ -611,13 +631,7 @@ class WorldLatticeService:
             region_id=region_id,
             lattice_reference=bound,
             previous_presence_ref=previous_presence_ref,
-            transition_detail={
-                "source_region_id": source_region,
-                "target_region_id": region_id,
-                "hop_distance": hop_distance,
-                "source_lattice_identity": lattice_reference_identity(previous.payload["lattice_reference"]),
-                "target_lattice_identity": lattice_reference_identity(bound),
-            },
+            transition_detail=_move_detail(previous.payload, region_id, bound),
         )
 
     def migrate(
@@ -650,6 +664,58 @@ class WorldLatticeService:
             },
         )
 
+    def _validate_transition(self, event: Any, previous: Any | None) -> None:
+        p = event.payload
+        detail = p["transition_detail"]
+        if previous is None:
+            if p["transition"] != "placed" or p["sequence"] != 0 or p["previous_presence_ref"] is not None:
+                raise _fail("world_lattice_history_invalid", "world-presence lineage must begin with placement")
+            expected = _PLACEMENT_DETAIL
+        else:
+            old = previous.payload
+            if (
+                p["previous_presence_ref"] != previous.object_id
+                or p["sequence"] != old["sequence"] + 1
+                or p["subject_object_ref"] != old["subject_object_ref"]
+                or p["geometry"] != old["geometry"]
+            ):
+                raise _fail("world_lattice_history_invalid", "world-presence predecessor mismatch")
+            reference = p["lattice_reference"]
+            if p["transition"] == "moved":
+                if p["region_id"] == old["region_id"] or (
+                    p["geometry"] == self._geometry_identity()
+                    and self.geometry.distance(old["region_id"], p["region_id"]) != 1
+                ):
+                    raise _fail("world_lattice_history_invalid", "world.move requires adjacent regions")
+                expected = _move_detail(old, p["region_id"], reference)
+            elif p["transition"] == "lattice_migrated":
+                migration_id = detail.get("migration_id")
+                source = old["lattice_reference"]
+                if (
+                    not isinstance(migration_id, str) or not 1 <= len(migration_id) <= 256
+                    or p["region_id"] != old["region_id"]
+                    or reference != {**source, "address": reference["address"]}
+                ):
+                    raise _fail("world_lattice_history_invalid", "invalid historical lattice migration")
+                expected = {
+                    "migration_id": migration_id,
+                    "migrated_reference": _migrated_reference(migration_id, source, reference),
+                    "region_unchanged": True,
+                }
+            else:
+                raise _fail("world_lattice_history_invalid", "placement cannot have a predecessor")
+        # Compare JSON types too: integer 1 is not a true flag, or vice versa.
+        if canonical_json(detail) != canonical_json(expected):
+            raise _fail("world_lattice_history_invalid", "world-presence transition detail mismatch")
+
+    def validate_inventory_event(self, event: Any) -> None:
+        """Validate one event and edge when every reserved event in an inventory is checked."""
+        self._validate_event_fields(event)
+        self._require_current_geometry(event)
+        previous_ref = event.payload["previous_presence_ref"]
+        previous = self._inspect_presence_event(previous_ref) if previous_ref is not None else None
+        self._validate_transition(event, previous)
+
     def presence(self, event_ref: str) -> dict[str, Any]:
         lineage: list[Any] = []
         seen: set[str] = set()
@@ -669,33 +735,7 @@ class WorldLatticeService:
 
         lineage.reverse()
         for index, event in enumerate(lineage):
-            payload = event.payload
-            if payload["sequence"] != index:
-                raise _fail("world_lattice_history_invalid", "world-presence sequence is discontinuous")
-            if index == 0:
-                if payload["transition"] != "placed" or payload["previous_presence_ref"] is not None:
-                    raise _fail("world_lattice_history_invalid", "world-presence lineage must begin with placement")
-                continue
-            previous = lineage[index - 1]
-            if payload["previous_presence_ref"] != previous.object_id:
-                raise _fail("world_lattice_history_invalid", "world-presence lineage predecessor mismatch")
-            if payload["subject_object_ref"] != previous.payload["subject_object_ref"]:
-                raise _fail("world_lattice_history_invalid", "world-presence lineage changes subject identity")
-            if payload["transition"] == "moved":
-                detail = payload["transition_detail"]
-                if detail.get("source_region_id") != previous.payload["region_id"]:
-                    raise _fail("world_lattice_history_invalid", "world.move source region does not match predecessor")
-                if detail.get("source_lattice_identity") != lattice_reference_identity(previous.payload["lattice_reference"]):
-                    raise _fail("world_lattice_history_invalid", "world.move source lattice identity does not match predecessor")
-            elif payload["transition"] == "lattice_migrated":
-                detail = payload["transition_detail"]
-                migrated = detail.get("migrated_reference")
-                if not isinstance(migrated, Mapping):
-                    raise _fail("world_lattice_history_invalid", "migration transition is missing migrated reference")
-                if migrated.get("source_identity") != lattice_reference_identity(previous.payload["lattice_reference"]):
-                    raise _fail("world_lattice_history_invalid", "migration source identity does not match predecessor")
-                if payload["region_id"] != previous.payload["region_id"]:
-                    raise _fail("world_lattice_history_invalid", "lattice migration cannot silently move world region")
+            self._validate_transition(event, lineage[index - 1] if index else None)
 
         current = lineage[-1]
         return {

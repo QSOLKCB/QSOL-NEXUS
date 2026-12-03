@@ -46,8 +46,14 @@ permissions are enforced; on Windows the operator must secure directory ACLs.
 - `world_objects`: exact object reference and allowlisted category; unknown
   types collapse to `other`. Foreign import wrappers remain wrappers.
 - `lattice_presence`: historical event, subject, profile, address and predecessor
-  references. This is a metadata projection, not a validated current occupancy
-  or semantic lineage interpretation. Use NEXUS presence inspection for that.
+  references. Every reserved event must satisfy the LATTICE event, subject
+  binding and predecessor rules for the supported geometry, or the whole
+  projection fails. Independent roots and branches are allowed. A row is not
+  current occupancy; use NEXUS presence inspection for a particular lineage.
+- Rebuild and inspection accept at most **10,000 recognized objects** per Ark.
+  The verifier checks the manifest count before traversing object files or
+  accumulating projection rows. This bounds row storage, not individual Ark
+  payload sizes; Ark verification still requires memory for its inputs.
 - No raw payload, prompts, credentials, votes, free text, or provenance bodies
   are copied. Metadata and hashes can still be sensitive; nothing is public.
 - Search is a literal case-sensitive substring of reference/category, not SQL

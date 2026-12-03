@@ -1464,7 +1464,7 @@ class ContinuityWorldStore(WorldStore):
         return raw
 
     @classmethod
-    def verify_ark(cls, ark_root: str | Path) -> dict[str, Any]:
+    def verify_ark(cls, ark_root: str | Path, *, max_objects: int | None = None) -> dict[str, Any]:
         root = Path(ark_root).absolute()
         if root.is_symlink() or not root.is_dir():
             raise WorldContinuityError("world_ark_invalid", "Ark root must be a regular directory")
@@ -1475,6 +1475,9 @@ class ContinuityWorldStore(WorldStore):
             raise WorldContinuityError("world_ark_invalid", "Ark root could not be resolved safely") from exc
 
         raw = cls._load_ark_manifest(root)
+        object_refs = raw.get("object_refs")
+        if max_objects is not None and isinstance(object_refs, list) and len(object_refs) > max_objects:
+            raise WorldContinuityError("world_ark_object_limit", f"Ark exceeds the {max_objects}-object limit")
         files = raw.get("files")
         if not isinstance(files, dict) or any(
             not isinstance(name, str)
@@ -1484,7 +1487,6 @@ class ContinuityWorldStore(WorldStore):
         ):
             raise WorldContinuityError("world_ark_invalid", "Ark file digest map is invalid")
 
-        object_refs = raw.get("object_refs")
         manifest_refs = raw.get("manifest_refs")
         if (
             not isinstance(object_refs, list)
