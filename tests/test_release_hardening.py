@@ -11,6 +11,7 @@ from unittest import mock
 
 from nexus_runtime import NexusAPI
 from nexus_runtime.culture import CULTURE_RESERVED_OBJECT_TYPES
+from nexus_runtime.sqlite_index import MAX_RESULTS, MAX_SOURCE_OBJECTS, PROTOCOL
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -25,9 +26,9 @@ EXPECTED_PR48_RESERVED_OBJECT_TYPES = frozenset(
 )
 
 
-def _load_hardening_runner():
-    path = ROOT / "tools" / "nexus_release_hardening.py"
-    spec = importlib.util.spec_from_file_location("nexus_release_hardening_test_target", path)
+def _load_hardening_runner(name: str = "nexus_release_hardening"):
+    path = ROOT / "tools" / (name + ".py")
+    spec = importlib.util.spec_from_file_location(name + "_test_target", path)
     if spec is None or spec.loader is None:
         raise RuntimeError("could not load release hardening runner")
     module = importlib.util.module_from_spec(spec)
@@ -267,6 +268,31 @@ class ReleaseHardeningTests(unittest.TestCase):
         incomplete["gates"] = incomplete["gates"][1:]
         with self.assertRaisesRegex(ValueError, "gate inventory mismatch"):
             HARDENING_RUNNER._audit_matrix_data(incomplete, ROOT / "tests")
+
+    def test_current_contract_bundle_checks_sqlite_protocol_fields_and_types(self) -> None:
+        runner = _load_hardening_runner("nexus_extension_hardening")
+        self.assertIn("SQLite", runner._contract_bundle())
+        path = ROOT / runner.SQLITE_CONTRACT
+        read_json = runner._strict_json
+        valid = read_json(path)
+        self.assertEqual(valid["protocol"], PROTOCOL)
+        self.assertEqual(valid["max_source_objects"], MAX_SOURCE_OBJECTS)
+        self.assertEqual(valid["query"]["max_results"], MAX_RESULTS)
+        with tempfile.TemporaryDirectory() as temporary:
+            fixture = Path(temporary) / path.name
+            with mock.patch.object(runner, "_strict_json", side_effect=lambda p: read_json(fixture if p == path else p)):
+                for label, text in (
+                    ("malformed", "{"),
+                    ("duplicate", '{"protocol":"one","protocol":"two"}'),
+                    ("nonfinite", json.dumps({**valid, "additional": float("inf")})),
+                    ("protocol", json.dumps({**valid, "protocol": "nexus-sqlite-projection/2"})),
+                    ("missing", json.dumps({k: v for k, v in valid.items() if k != "verification"})),
+                    ("boolean", json.dumps({**valid, "canonical": 0})),
+                    ("numeric-type", json.dumps({**valid, "query": {**valid["query"], "max_results": 200.0}})),
+                ):
+                    with self.subTest(label=label), self.assertRaises(ValueError):
+                        fixture.write_text(text, encoding="utf-8")
+                        runner._contract_bundle()
 
     def test_hardening_runner_requires_every_declared_pattern_to_match(self) -> None:
         matrix = json.loads((ROOT / "release" / "hardening_matrix.json").read_text(encoding="utf-8"))

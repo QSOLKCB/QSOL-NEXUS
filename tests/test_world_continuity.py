@@ -1,10 +1,14 @@
 from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import closing
 import hashlib
 import json
 import os
 from pathlib import Path
+import sqlite3
+import subprocess
+import sys
 import tempfile
 import threading
 import unittest
@@ -13,6 +17,8 @@ from unittest import mock
 from nexus_runtime import NexusAPI, WorldContinuityNexusAPI
 from nexus_runtime.canonical import canonical_json, sha256_ref
 from nexus_runtime.civilization_api import CivilizationNexusAPI
+from nexus_runtime.geometry import DEFAULT_WORLD_GEOMETRY, WorldGeometry
+from nexus_runtime.sqlite_index import inspect, rebuild
 from nexus_runtime.world import WorldStore
 from nexus_runtime.world_continuity import (
     CONTINUITY_SCHEMA_VERSION,
@@ -20,6 +26,7 @@ from nexus_runtime.world_continuity import (
     ContinuityWorldStore,
     WorldContinuityError,
 )
+from nexus_runtime.world_lattice import LATTICE_PROFILE_ID, WorldLatticeError, WorldLatticeService
 
 
 class WorldContinuityTests(unittest.TestCase):
@@ -532,6 +539,267 @@ class WorldContinuityTests(unittest.TestCase):
             self.assertEqual(response["scrub"]["status"], "repaired")
             self.assertIsNotNone(response["guardian_scar_ref"])
             self.assertFalse(response["guardian_storage_authority"])
+
+
+class SQLiteProjectionTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.root = Path(self.temp.name)
+        self.world = ContinuityWorldStore(self.root / "world")
+        self.subject = self.world.create_object("world_hypothesis", {"statement": "PRIVATE TEXT"})
+        self.wrapper = self.world.create_object(
+            "world_imported_object", {"source": {"object_type": "council_session", "secret": "PRIVATE TEXT"}}
+        )
+        self.lattice = WorldLatticeService(self.world)
+        self.reference = {
+            "protocol": "qsol-lattice-reference/1",
+            "profile_id": LATTICE_PROFILE_ID,
+            "address": "L[1,2,0]",
+            "authority": "storage-only",
+        }
+        self.event = self.lattice.place(self.subject.object_id, "observatory", self.reference)
+        # Valid bytes in the primary directory are not necessarily committed history.
+        self.orphan = WorldStore(self.root / "world").create_object("council_session", {})
+        self.ark = self.root / "ark"
+        self.world.create_ark(self.ark)
+        self.output = self.root / "index"
+        self.output.mkdir(mode=0o700)
+        self.db = self.output / "observatory.sqlite3"
+
+    def test_reconstruction_and_quarantine(self):
+        first = rebuild(self.ark, self.db)
+        other = self.output / "again.sqlite3"
+        second = rebuild(self.ark, other)
+        self.assertEqual(first, second)
+        self.assertEqual(first["object_count"], 3)
+        self.assertEqual(inspect(self.ark, self.db)["projection_ref"], first["projection_ref"])
+        self.assertEqual(inspect(self.ark, self.db, query="council_session")["matches"], [])
+        self.assertEqual(inspect(self.ark, self.db, query=self.orphan.object_id)["matches"], [])
+        self.assertEqual(inspect(self.ark, self.db, query="world_imported_object")["matches"], [
+            {"object_ref": self.wrapper.object_id, "category": "world_imported_object"}
+        ])
+        self.assertEqual(inspect(self.ark, self.db, query="hypothesis")["matches"], [
+            {"object_ref": self.subject.object_id, "category": "world_hypothesis"}
+        ])
+        self.assertNotIn(b"PRIVATE TEXT", self.db.read_bytes())
+        self.assertEqual(inspect(self.ark, self.db, address="L[1,2,0]")["presence_history"][0]["event_ref"],
+                         self.event.object_id)
+        if os.name != "nt":
+            self.assertEqual(self.db.stat().st_mode & 0o077, 0)
+
+    def test_reserved_objects_must_be_valid_presence_events_and_edges(self):
+        moved = self.lattice.move(self.subject.object_id, self.event.object_id, "archive", self.reference)
+        migration = json.loads(
+            (Path(__file__).parents[1] / "fixtures/lattice/nexus-consumer-v1.json").read_text(encoding="utf-8")
+        )["migration"]
+        migration.update(mode="identity", mappings=[])
+        migrated = self.lattice.migrate(self.subject.object_id, moved.object_id, migration)
+        good_ark = self.root / "with-history"
+        self.world.create_ark(good_ark)
+        self.assertEqual(rebuild(good_ark, self.db)["presence_event_count"], 3)
+        provenance = self.event.provenance
+        cases = [
+            ("provenance", self.event, {}, {}),
+            ("transition", self.event, {"transition": "moved"}, provenance),
+            ("required-field", self.event, {"extra": True}, provenance),
+            ("subject-binding", self.event, {"lattice_reference": self.reference}, provenance),
+            ("placement-detail", self.event, {"transition_detail": {}}, provenance),
+            ("geometry", self.event, {"geometry": {**self.event.payload["geometry"], "topology_ref": "unknown"}}, provenance),
+            ("second-placement", self.event, {"sequence": 1, "previous_presence_ref": self.event.object_id}, provenance),
+            ("wrong-predecessor", moved, {"previous_presence_ref": self.subject.object_id}, provenance),
+            ("missing-predecessor", moved, {"previous_presence_ref": "object:" + "0" * 64}, provenance),
+            ("sequence-gap", moved, {"sequence": 2}, provenance),
+            ("nonadjacent", moved, {"region_id": "upside_down"}, provenance),
+            ("move-detail", moved, {"transition_detail": {**moved.payload["transition_detail"], "hop_distance": True}}, provenance),
+            ("migration-detail", migrated, {"transition_detail": {}}, provenance),
+        ]
+        for label, event, changes, actor in cases:
+            with self.subTest(label=label):
+                # Each Ark has one malformed event, independently committed and hash-valid.
+                directory = self.root / label
+                store = WorldStore(directory)
+                for obj in (self.subject, self.event, moved):
+                    store.create_object(obj.object_type, obj.payload, obj.provenance)
+                store.create_object(event.object_type, {**event.payload, **changes}, actor)
+                ark = self.root / (label + "-ark")
+                ContinuityWorldStore(directory).create_ark(ark)
+                target = self.output / "invalid.sqlite3"
+                with self.assertRaises(WorldLatticeError):
+                    rebuild(ark, target)
+                self.assertFalse(target.exists())
+                with self.assertRaises(WorldLatticeError):
+                    inspect(ark, self.db)
+
+    def test_projection_source_object_limit(self):
+        with mock.patch("nexus_runtime.sqlite_index.MAX_SOURCE_OBJECTS", 3):
+            rebuild(self.ark, self.db)
+            self.assertEqual(inspect(self.ark, self.db)["object_count"], 3)
+        with mock.patch("nexus_runtime.sqlite_index.MAX_SOURCE_OBJECTS", 2):
+            target = self.output / "over-limit.sqlite3"
+            with self.assertRaises(WorldContinuityError) as caught:
+                rebuild(self.ark, target)
+            self.assertEqual(caught.exception.code, "world_ark_object_limit")
+            self.assertFalse(target.exists())
+            with self.assertRaises(WorldContinuityError):
+                inspect(self.ark, self.db)
+
+    def test_historical_geometry_name_does_not_change_the_verified_topology(self):
+        regions = tuple(
+            DEFAULT_WORLD_GEOMETRY.region(row["region_id"]) for row in DEFAULT_WORLD_GEOMETRY.snapshot()["regions"]
+        )
+        service = WorldLatticeService(self.world, WorldGeometry(regions, geometry_id="historical-name"))
+        placed = service.place(self.subject.object_id, "observatory", self.reference)
+        moved = service.move(self.subject.object_id, placed.object_id, "archive", self.reference)
+        ark = self.root / "historical-name"
+        self.world.create_ark(ark)
+        rebuild(ark, self.db)
+        records = inspect(ark, self.db, address=self.reference["address"])["presence_history"]
+        self.assertIn(moved.object_id, {r["event_ref"] for r in records})
+
+    def test_search_and_cell_pages_are_complete_in_declared_reference_order(self):
+        moved = self.lattice.move(self.subject.object_id, self.event.object_id, "archive", self.reference)
+        ark = self.root / "multi-event"
+        self.world.create_ark(ark)
+        rebuild(ark, self.db)
+        refs = [self.event.object_id, moved.object_id]
+        cli = Path(__file__).parents[1] / "tools/sqlite_index.py"
+        for command, args, key, column, order, expected in (
+            ("search", {"query": "object:"}, "matches", "object_ref", "object_ref_asc",
+             [self.subject.object_id, self.wrapper.object_id, *refs]),
+            ("cell", {"address": self.reference["address"]}, "presence_history", "event_ref",
+             "event_ref_asc_not_chronological", refs),
+        ):
+            with self.subTest(command=command):
+                first = inspect(ark, self.db, **args, limit=1)
+                self.assertEqual(first["result_order"], order)
+                self.assertTrue(first["has_more"])
+                self.assertEqual(first["next_after"], first[key][0][column])
+                # The last page has exactly the requested size, but no more matches.
+                proc = subprocess.run(
+                    [sys.executable, str(cli), "--ark", str(ark), "--db", str(self.db), command,
+                     *args.values(), "--limit", str(len(expected) - 1), "--after", first["next_after"]],
+                    capture_output=True, text=True, check=True,
+                )
+                last = json.loads(proc.stdout)
+                self.assertFalse(last["has_more"])
+                self.assertIsNone(last["next_after"])
+                self.assertEqual([r[column] for r in first[key] + last[key]], sorted(expected))
+                empty = inspect(ark, self.db, **args, after=max(expected))
+                self.assertEqual(empty[key], [])
+                self.assertFalse(empty["has_more"])
+                self.assertIsNone(empty["next_after"])
+        with self.assertRaises(ValueError):
+            inspect(ark, self.db, query="object:", after="not a reference")
+        with self.assertRaises(ValueError):
+            inspect(ark, self.db, after=self.subject.object_id)
+
+    def test_no_clobber_and_source_unchanged(self):
+        before = {p: p.read_bytes() for p in self.ark.rglob("*") if p.is_file()}
+        rebuild(self.ark, self.db)
+        original = self.db.read_bytes()
+        with self.assertRaises(FileExistsError):
+            rebuild(self.ark, self.db)
+        self.assertEqual(self.db.read_bytes(), original)
+        inspect(self.ark, self.db)
+        self.assertEqual(before, {p: p.read_bytes() for p in self.ark.rglob("*") if p.is_file()})
+        with self.assertRaises(ValueError):
+            rebuild(self.ark, self.ark / "bad.sqlite3")
+        with self.assertRaises(ValueError):
+            rebuild(self.ark, self.root / "world" / "bad.sqlite3")
+
+    def test_publication_syncs_a_writable_file_before_link(self):
+        fsync = os.fsync
+
+        def sync_writable(fd: int) -> None:
+            os.write(fd, b"")  # Fails on a read-only descriptor without changing the bytes.
+            self.assertFalse(self.db.exists())
+            fsync(fd)
+
+        with mock.patch("os.fsync", side_effect=sync_writable) as sync:
+            rebuild(self.ark, self.db)
+        sync.assert_called_once()
+
+    def test_interrupted_publication_recovers_only_the_staging_link(self):
+        with mock.patch.object(Path, "unlink", side_effect=OSError("interrupted after link")):
+            with self.assertRaises(OSError):
+                rebuild(self.ark, self.db)
+        self.assertEqual(self.db.stat().st_nlink, 2)
+        stage, = self.output.glob(".nexus-index-*.tmp")
+        alias = self.output / "another.sqlite3"
+        os.link(self.db, alias)
+        with self.assertRaisesRegex(ValueError, "hard link"):
+            inspect(self.ark, self.db)
+        self.assertTrue(stage.exists())
+        alias.unlink()
+        # A case-insensitive filesystem can expose the same entry through
+        # either spelling. Exercise the inode-based recovery on POSIX too.
+        original = self.db
+        self.db = self.output / "Observatory.sqlite3"
+        if not self.db.exists():
+            original.rename(self.db)
+        unrelated = self.output / ".nexus-index-unrelated.tmp"
+        unrelated.write_bytes(b"not the snapshot")
+        self.assertEqual(inspect(self.ark, self.db)["status"], "verified")
+        self.assertFalse(stage.exists())
+        self.assertEqual(unrelated.read_bytes(), b"not the snapshot")
+        self.assertEqual(self.db.stat().st_nlink, 1)
+        with self.assertRaises(FileExistsError):
+            rebuild(self.ark, self.db)
+
+        os.link(self.db, alias)
+        with self.assertRaisesRegex(ValueError, "hard link"):
+            inspect(self.ark, self.db)
+        self.assertTrue(alias.exists())
+
+    def test_tamper_and_injection(self):
+        rebuild(self.ark, self.db)
+        self.assertEqual(inspect(self.ark, self.db, query="' OR 1=1 --")["matches"], [])
+        with self.assertRaises(ValueError):
+            inspect(self.ark, self.db, limit=201)
+        with closing(sqlite3.connect(self.db)) as db:
+            with db:
+                db.execute("UPDATE world_objects SET category = 'council_session' WHERE object_ref = ?",
+                           (self.wrapper.object_id,))
+        with self.assertRaises(ValueError):
+            inspect(self.ark, self.db)
+        with closing(sqlite3.connect(self.db)) as db:
+            with db:
+                db.execute("CREATE TABLE surprise (value TEXT)")
+        with self.assertRaises(ValueError):
+            inspect(self.ark, self.db)
+
+    def test_source_corruption_and_snapshot_mismatch(self):
+        rebuild(self.ark, self.db)
+        self.world.create_object("world_experiment", {})
+        new_ark = self.root / "new-ark"
+        self.world.create_ark(new_ark)
+        with self.assertRaises(ValueError):
+            inspect(new_ark, self.db)
+        path = self.ark / "objects" / (self.subject.object_id[7:] + ".json")
+        path.write_bytes(b"{}\n")
+        with self.assertRaises(WorldContinuityError):
+            inspect(self.ark, self.db)
+        missing = self.output / "failed.sqlite3"
+        with self.assertRaises(WorldContinuityError):
+            rebuild(self.ark, missing)
+        self.assertFalse(missing.exists())
+
+    @unittest.skipIf(os.name == "nt", "POSIX file policy")
+    def test_symlink_sidecar_and_permissions(self):
+        rebuild(self.ark, self.db)
+        alias = self.output / "alias.sqlite3"
+        alias.symlink_to(self.db)
+        with self.assertRaises(ValueError):
+            inspect(self.ark, alias)
+        sidecar = Path(str(self.db) + "-wal")
+        sidecar.touch()
+        with self.assertRaises(ValueError):
+            inspect(self.ark, self.db)
+        sidecar.unlink()
+        self.db.chmod(0o644)
+        with self.assertRaises(ValueError):
+            inspect(self.ark, self.db)
 
 
 if __name__ == "__main__":

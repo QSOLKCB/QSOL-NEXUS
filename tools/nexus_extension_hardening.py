@@ -13,6 +13,7 @@ from __future__ import annotations
 import argparse
 from dataclasses import asdict, dataclass
 import json
+import math
 import os
 from pathlib import Path
 import re
@@ -83,11 +84,16 @@ ALLOWED_RUNNER_CHECKS = frozenset(
         "candidate_identity_unchanged",
     }
 )
-EXPECTED_CONTRACT_SCHEMAS = {
+PR60_CONTRACT_SCHEMAS = {
     "contracts/instrument-admission.json": "nexus-instrument-admission-contract/1",
     "contracts/persistent-world.json": "nexus-persistent-world-contract/1",
     "contracts/alpha9-remote-operator.json": "nexus-alpha9-remote-operator-contract/1",
     "contracts/three-minds-one-world.json": "nexus-three-minds-one-world-contract/2",
+}
+SQLITE_CONTRACT = "contracts/sqlite_projection_v1.json"
+EXPECTED_CONTRACT_SCHEMAS = {
+    **PR60_CONTRACT_SCHEMAS,
+    SQLITE_CONTRACT: "nexus-sqlite-projection/1",
 }
 REQUIRED_BOUNDARIES = frozenset(
     {
@@ -126,7 +132,14 @@ def _strict_json(path: Path) -> Any:
             result[key] = value
         return result
 
-    return json.loads(path.read_text(encoding="utf-8"), object_pairs_hook=pairs)
+    def finite(text: str) -> float:
+        value = float(text)
+        if not math.isfinite(value):
+            raise ValueError(f"non-finite JSON number in {path}")
+        return value
+
+    return json.loads(path.read_text(encoding="utf-8"), object_pairs_hook=pairs,
+                      parse_float=finite, parse_constant=finite)
 
 
 def _run(
@@ -331,7 +344,7 @@ def _audit_matrix(matrix: Any, candidate: Any) -> str:
         raise ValueError("extension matrix frozen stable/publication identity mismatch")
     if candidate.get("stable_baseline") != matrix.get("stable_baseline"):
         raise ValueError("candidate/matrix frozen stable publication identity disagreement")
-    if matrix.get("contract_schemas") != EXPECTED_CONTRACT_SCHEMAS:
+    if matrix.get("contract_schemas") != PR60_CONTRACT_SCHEMAS:
         raise ValueError("extension matrix contract schema inventory mismatch")
     boundaries = matrix.get("required_boundaries")
     if not isinstance(boundaries, list) or frozenset(boundaries) != REQUIRED_BOUNDARIES:
@@ -436,13 +449,62 @@ def _frozen_2_0_release_metadata() -> str:
     )
 
 
+def _require_fields(actual: Any, required: dict[str, Any], location: str) -> None:
+    if not isinstance(actual, dict):
+        raise ValueError(f"expected a contract object: {location}")
+    for key, expected in required.items():
+        field = f"{location}.{key}"
+        value = actual.get(key)
+        if isinstance(expected, dict):
+            _require_fields(value, expected, field)
+        elif type(value) is not type(expected) or value != expected:
+            raise ValueError(f"contract field mismatch: {field}")
+
+
+def _sqlite_projection_contract(value: dict[str, Any]) -> None:
+    shared = {
+        "protocol": EXPECTED_CONTRACT_SCHEMAS[SQLITE_CONTRACT],
+        "source": "verified_world_ark_only",
+        "max_source_objects": 10_000,
+        "canonical": False,
+        "authority_effect": "none",
+        "freshness": "historical_ark_snapshot",
+        "publication": "local_owner_only_new_file_no_clobber",
+        "payload_text": False,
+        "remote_access": False,
+    }
+    _require_fields(value, {
+        **shared,
+        "verification": "exact_schema_and_logical_rows_against_verified_ark",
+        "quarantine": "wrapper_only_no_nested_type_promotion",
+        "tables": ["index_manifest", "world_objects", "lattice_presence"],
+        "query": {
+            "max_results": 200,
+            "metadata_search": "literal_case_sensitive_substring",
+            "cell": "exact_address_historical_events",
+            "search_order": "object_ref_asc",
+            "cell_order": "event_ref_asc_not_chronological",
+            "pagination": "has_more_and_exclusive_next_after",
+        },
+    }, SQLITE_CONTRACT)
+    _require_fields(_strict_json(ROOT / "README4AI.md"), {"sqlite_projection": {
+        **shared,
+        "query_verification": value["verification"],
+        "cell_order": value["query"]["cell_order"],
+        "pagination": value["query"]["pagination"],
+    }}, "README4AI.md")
+
+
 def _contract_bundle() -> str:
     for relative, schema in EXPECTED_CONTRACT_SCHEMAS.items():
         value = _strict_json(ROOT / relative)
-        if not isinstance(value, dict) or value.get("schema") != schema:
+        identity = "protocol" if relative == SQLITE_CONTRACT else "schema"
+        if not isinstance(value, dict) or value.get(identity) != schema:
             raise ValueError(f"contract schema mismatch: {relative}")
         if value.get("authority_effect") != "none":
             raise ValueError(f"contract attempts authority escalation: {relative}")
+        if relative == SQLITE_CONTRACT:
+            _sqlite_projection_contract(value)
 
     instruments = _strict_json(ROOT / "contracts" / "instrument-admission.json")
     if instruments.get("admission") != "default_deny":
@@ -478,7 +540,7 @@ def _contract_bundle() -> str:
         raise ValueError("world LATTICE policy identity drifted")
     if '"authority_effect": "none"' not in lattice_source:
         raise ValueError("world LATTICE zero-authority marker is missing")
-    return "post-stable contract bundle preserves default-deny, quarantine, credential, LATTICE, and alpha11 boundaries"
+    return "contract bundle preserves default-deny, quarantine, credential, LATTICE, alpha11 and SQLite boundaries"
 
 
 def _write_report(path: Path, report: dict[str, Any]) -> None:
@@ -605,10 +667,17 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--expect-commit", help="require checked-out HEAD to equal this exact commit")
     parser.add_argument("--json-out", type=Path, help="write the canonical report to a new owner-only JSON file")
-    parser.add_argument("--self-test", action="store_true", help="run only static candidate/matrix/identity audits")
+    modes = parser.add_mutually_exclusive_group()
+    modes.add_argument("--self-test", action="store_true", help="run only static candidate/matrix/identity audits")
+    modes.add_argument("--contract-bundle-only", action="store_true", help="check this tree's contracts, not release identity")
     args = parser.parse_args(argv)
 
     try:
+        if args.contract_bundle_only:
+            if args.expect_commit or args.json_out:
+                parser.error("--contract-bundle-only does not produce a candidate report or bind a commit")
+            print(_contract_bundle())
+            return 0
         if args.self_test:
             candidate = _strict_json(CANDIDATE_PATH)
             matrix = _strict_json(MATRIX_PATH)
