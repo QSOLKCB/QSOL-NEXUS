@@ -1,12 +1,12 @@
 # QSOL NEXUS — Easy Use Guide
 
-The repository itself is the NEXUS launcher. The current PR #61 release candidate identifies runtime, Python package and Rust TUI as `2.1.1` with protocol `nexus/0.15`. It includes the post-stable PR #55–#60 extension line while preserving the published `v2.0.0` identity and the premature historical `v2.1.0` tag unchanged.
+Use `./nexus version` and `./nexus doctor` to check your local installation. The 2.2.0 candidate uses `nexus/0.15`. The historical `v2.0.0` publication and `v2.1.0` remain unchanged. PR #61 prepared the 2.1.1 candidate and PR #64 is the published `v2.1.1` tag.
 
-## Release-candidate note
+## Explore a verified Ark
 
-PR #61 is a **2.1.1 release candidate**, not release authority. Use `./nexus version` and `./nexus doctor` to verify the local checkout. Only the exact reviewed-and-green merged PR #61 commit may later receive a new `v2.1.1` tag and GitHub Release. The old `v2.0.0` release remains frozen historical provenance, and `v2.1.0` must not be moved.
+Keep your source Ark unchanged. Follow the [SQLite instructions](docs/SQLITE_PROJECTION.md) to build a new index in a private directory outside the Ark and your WorldStore. Use `verify` to check the index against the source before relying on it. A cell query returns historical events in reference order. For current occupancy, inspect the relevant presence lineage in NEXUS.
 
-Historical 2.0 release instructions and evidence remain valid only for the frozen `v2.0.0` commit; they are not instructions for tagging the current checkout.
+For the public system map and published research, open the [observatory](https://qsolkcb.github.io/QSOL-NEXUS/). It never reads your local Ark.
 
 ## First launch
 

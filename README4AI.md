@@ -26,12 +26,12 @@
   },
   "release_identity": {
     "protocol": "nexus/0.15",
-    "runtime": "2.1.1",
-    "python_package": "2.1.1",
-    "rust_tui": "2.1.1",
+    "runtime": "2.2.0",
+    "python_package": "2.2.0",
+    "rust_tui": "2.2.0",
     "stable_2_0": true,
-    "release_posture": "release_candidate_2_1_1",
-    "note": "PR #61 merged at a5fea299fbe682c9672dc577d2e683cebdb9f8f4 as the reviewed 2.1.1 candidate, but v2.1.1 is still absent. PR #62 is post-candidate replay development and must not be merged before that exact PR #61 merge commit receives the intended v2.1.1 release identity. Existing v2.1.0 remains historical and must not move."
+    "release_posture": "release_candidate_2_2_0",
+    "note": "v2.1.1 resolves to the PR #64 merge. PR #61 records the earlier candidate only. v2.2.0 is reserved for the verified merge and owner publication."
   },
   "normative_precedence": [
     "executable_runtime_behavior_and_validation",
@@ -78,7 +78,7 @@
   "runtime": {
     "public_api": {
       "canonical_imports": ["from nexus_runtime import NexusAPI", "from nexus_runtime.api import NexusAPI"],
-      "implementation": "PersistentWorldNexusAPI alpha8 additive final overlay with post-candidate closed receipt replay",
+      "implementation": "PersistentWorldNexusAPI alpha8 additive final overlay with closed receipt replay included in v2.1.1",
       "discovery_operations": ["system.health", "system.operations"]
     },
     "control_transport": "jsonl_stdio",
@@ -312,7 +312,43 @@
     "tag_present_at_pr62_start": false,
     "release_authority": false,
     "live_xai_acceptance_blocking": false,
-    "tag_rule": "only exact reviewed-and-green merged PR #61 commit a5fea299fbe682c9672dc577d2e683cebdb9f8f4 may receive v2.1.1 before PR #62 merges"
+    "tag_rule": "Historical proposal of PR #61 only. See observed_tag_commit for the published baseline.",
+    "observed_tag_commit": "24cb0ce246d12ac99e7d190a8890ef2ddd598321",
+    "observed_tag_pr": 64
+  },
+  "release_candidate_2_2_0": {
+    "title": "The Persistent Observatory",
+    "target_tag": "v2.2.0",
+    "base_commit": "e2c48a1849e64b2c975cb47876696d9179e80b16",
+    "previous_tag": "v2.1.1",
+    "previous_commit": "24cb0ce246d12ac99e7d190a8890ef2ddd598321",
+    "feature_prs": [
+      65,
+      66,
+      67,
+      68
+    ],
+    "protocol": "nexus/0.15",
+    "operations_count": 177,
+    "operations_sha256": "ca24b90b8a2c87a192aa89d8dfc922db0289004e00add11acf3d967abc0efcf9",
+    "notes": "docs/RELEASE_NOTES_2.2.0.md",
+    "verification": "tools/verify_observatory_release.py",
+    "public_observatory": {
+      "entry": "docs/index.html",
+      "research": "docs/research.html",
+      "live_runtime": false,
+      "credentials": false,
+      "control_gateway": "separate_origin"
+    },
+    "local_projection": {
+      "protocol": "nexus-sqlite-projection/1",
+      "source": "verified_world_ark",
+      "canonical": false,
+      "private": true,
+      "remote": false
+    },
+    "tag_created_in_pr": false,
+    "release_authority": false
   },
   "read_next": {
     "human_entry": "README.md",
@@ -342,6 +378,7 @@
     "alpha9_remote_operator": "docs/ALPHA9_REMOTE_OPERATOR.md",
     "bbs_wall": "docs/BBS_WALL.md",
     "release_sequence": "docs/RELEASE_SEQUENCE.md",
+    "release_notes_2_2_0": "docs/RELEASE_NOTES_2.2.0.md",
     "release_notes_2_1_1": "docs/RELEASE_NOTES_2.1.1.md",
     "compatibility": "docs/COMPATIBILITY.md",
     "post_stable_hardening": "docs/POST_STABLE_EXTENSION_HARDENING.md"

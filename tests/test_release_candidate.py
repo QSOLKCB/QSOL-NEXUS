@@ -62,7 +62,41 @@ class HistoricalNEXUS20ReleaseTests(unittest.TestCase):
         )
 
 
-class NEXUS211ReleaseCandidateTests(unittest.TestCase):
+class PersistentObservatoryReleaseTests(unittest.TestCase):
+    def setUp(self) -> None:
+        with mock.patch.object(sys, "path", [str(ROOT / "tools"), *sys.path]):
+            import verify_observatory_release
+        self.check = verify_observatory_release
+
+    def test_discovery_matches_published_operation_inventory(self) -> None:
+        count, digest = self.check.discovery()
+        self.assertEqual((count, digest), (
+            177, "ca24b90b8a2c87a192aa89d8dfc922db0289004e00add11acf3d967abc0efcf9",
+        ))
+        with mock.patch.object(self.check, "identity", return_value="a" * 40), \
+             mock.patch.object(self.check, "discovery", return_value=(count, digest)):
+            self.assertFalse(self.check.verify("b" * 40)["release_authority"])
+        with mock.patch.object(self.check, "identity", return_value="a" * 40), \
+             mock.patch.object(self.check, "discovery", return_value=(count, "0" * 64)):
+            with self.assertRaisesRegex(ValueError, "inventory changed"):
+                self.check.verify("b" * 40)
+
+    def test_reject_moved_tags_and_candidate_drift(self) -> None:
+        sha = "a" * 40
+        with mock.patch.object(self.check, "git", side_effect=[sha, "", "b" * 40]):
+            with self.assertRaisesRegex(ValueError, "historical tag"):
+                self.check.identity(sha)
+        with mock.patch.object(self.check, "git", side_effect=[sha, " M README.md"]):
+            with self.assertRaisesRegex(ValueError, "clean checkout"):
+                self.check.identity(sha)
+        current = self.check.validate_manifest()["release_candidate_2_2_0"]
+        with mock.patch.object(self.check, "identity", side_effect=["a" * 40, "c" * 40]), \
+             mock.patch.object(self.check, "discovery", return_value=(177, current["operations_sha256"])):
+            with self.assertRaisesRegex(ValueError, "changed during"):
+                self.check.verify(sha)
+
+
+class NEXUSReleaseCandidateTests(unittest.TestCase):
     @staticmethod
     def _candidate() -> dict:
         return json.loads((ROOT / "release" / "nexus_2_1_1_candidate.json").read_text(encoding="utf-8"))
@@ -83,24 +117,24 @@ class NEXUS211ReleaseCandidateTests(unittest.TestCase):
         citation = (ROOT / "CITATION.cff").read_text(encoding="utf-8")
 
         self.assertEqual(PROTOCOL_VERSION, "nexus/0.15")
-        self.assertEqual(RUNTIME_VERSION, "2.1.1")
-        self.assertEqual(pyproject["project"]["version"], "2.1.1")
-        self.assertEqual(cargo["package"]["version"], "2.1.1")
+        self.assertEqual(RUNTIME_VERSION, "2.2.0")
+        self.assertEqual(pyproject["project"]["version"], "2.2.0")
+        self.assertEqual(cargo["package"]["version"], "2.2.0")
         local_lock = [
             package for package in lock["package"] if package.get("name") == "nexus-irc-tui"
         ]
         self.assertEqual(len(local_lock), 1)
-        self.assertEqual(local_lock[0]["version"], "2.1.1")
+        self.assertEqual(local_lock[0]["version"], "2.2.0")
         self.assertEqual(manifest["release_identity"]["protocol"], "nexus/0.15")
-        self.assertEqual(manifest["release_identity"]["runtime"], "2.1.1")
-        self.assertEqual(manifest["release_identity"]["python_package"], "2.1.1")
-        self.assertEqual(manifest["release_identity"]["rust_tui"], "2.1.1")
+        self.assertEqual(manifest["release_identity"]["runtime"], "2.2.0")
+        self.assertEqual(manifest["release_identity"]["python_package"], "2.2.0")
+        self.assertEqual(manifest["release_identity"]["rust_tui"], "2.2.0")
         self.assertEqual(
             manifest["release_identity"]["release_posture"],
-            "release_candidate_2_1_1",
+            "release_candidate_2_2_0",
         )
         self.assertTrue(manifest["release_identity"]["stable_2_0"])
-        self.assertRegex(citation, r"(?m)^version:\s*2\.1\.1\s*$")
+        self.assertRegex(citation, r"(?m)^version:\s*2\.2\.0\s*$")
 
     def test_candidate_preserves_historical_tags_and_pr60_provenance(self) -> None:
         candidate = self._candidate()
@@ -175,6 +209,23 @@ class NEXUS211ReleaseCandidateTests(unittest.TestCase):
             self.assertIn("839303ea512631e527073682343341742cead975", text)
             self.assertIn("v2.1.1", text)
         self.assertIn("tag not created by this PR", readme)
+        observed = "24cb0ce246d12ac99e7d190a8890ef2ddd598321"
+        release = manifest["release_candidate_2_2_0"]
+        self.assertEqual(release["previous_tag"], "v2.1.1")
+        self.assertEqual(release["previous_commit"], observed)
+        self.assertEqual(release["target_tag"], "v2.2.0")
+        self.assertEqual(release["protocol"], PROTOCOL_VERSION)
+        self.assertFalse(release["release_authority"])
+        self.assertFalse(release["tag_created_in_pr"])
+        self.assertEqual(release["feature_prs"], [65, 66, 67, 68])
+        self.assertEqual(manifest["release_candidate_2_1_1"]["observed_tag_commit"], observed)
+        current_notes = (ROOT / release["notes"]).read_text(encoding="utf-8")
+        for text in (readme, compatibility, sequence):
+            self.assertIn(observed, text)
+            self.assertIn("2.2.0", text)
+        self.assertIn("v2.2.0", current_notes)
+        self.assertIn("nexus/0.15", current_notes)
+        self.assertTrue((ROOT / release["verification"]).is_file())
         self.assertIn("Only the exact reviewed-and-green merged PR #61 commit", notes)
         self.assertEqual(
             manifest["post_stable_extension"]["v2_1_0_tag"]["move"],
@@ -189,6 +240,7 @@ class NEXUS211ReleaseCandidateTests(unittest.TestCase):
         security = (ROOT / "SECURITY.md").read_text(encoding="utf-8")
         for text in (howto, architecture, security):
             self.assertIn("2.1.1", text)
+            self.assertIn("2.2.0", text)
             self.assertIn("nexus/0.15", text)
             self.assertIn("v2.0.0", text)
             self.assertIn("historical", text.casefold())

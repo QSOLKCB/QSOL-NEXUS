@@ -41,11 +41,15 @@ PR #59 — Three Minds, One World Completion — MERGED
         ↓
 PR #60 — Post-Stable Extension Hardening — MERGED
         ↓
-PR #61 — NEXUS 2.1.1 Release Candidate — CURRENT
-        ↓
-exact reviewed/green merged PR #61
-        ↓
-v2.1.1 — future release tag
+PR #61 — NEXUS 2.1.1 release candidate — MERGED
+PR #62 — Generalized operation replay — MERGED
+PR #63 — Schema and version migration policy — MERGED
+PR #64 — User-defined world modes — MERGED, v2.1.1
+PR #65 — Public observatory — MERGED
+PR #66 — Gateway link — MERGED
+PR #67 — Research dashboard — MERGED
+PR #68 — NEXUS-SQL-001 — MERGED
+v2.2.0 — The Persistent Observatory — CANDIDATE
 ```
 
 ## Historical v2.1.0 tag
@@ -60,7 +64,7 @@ That is the PR #55 merge. It predates PRs #56–#60 and the source at the tag st
 
 NEXUS therefore treats `v2.1.0` as an immutable historical premature post-stable marker. It is **not moved, deleted, or reused** by the hardened release process.
 
-The next release candidate is `2.1.1`.
+The next published tag was `v2.1.1`.
 
 > **Historical tag identity outranks cosmetic version sequencing.**
 
@@ -144,7 +148,7 @@ After discovery of the pre-existing `v2.1.0` tag, PR #60's historical `2.1.0` ta
 
 ## PR #61 — NEXUS 2.1.1 Release Candidate
 
-PR #61 is release identity and reconciliation, not a feature phase.
+PR #61 prepared an earlier candidate at `a5fea299fbe682c9672dc577d2e683cebdb9f8f4`. Its checks apply to that commit only.
 
 Required candidate identity:
 
@@ -154,12 +158,12 @@ Python package  2.1.1
 Rust TUI        2.1.1
 Cargo lock      2.1.1
 protocol        nexus/0.15
-future tag      v2.1.1
+proposed tag    v2.1.1
 ```
 
 The protocol bump from `nexus/0.14` to `nexus/0.15` is additive and records the new public world-presence, instrument, persistence and integration operations.
 
-PR #61 MUST verify:
+The PR #61 review required the following checks.
 
 - exact current release-version alignment;
 - README / strict README4AI release coupling;
@@ -175,19 +179,27 @@ PR #61 MUST verify:
 
 The live-xAI operator gate remains open and is explicitly non-blocking for the software release. No CI path may claim that it ran a real provider acceptance session.
 
-## Post-merge v2.1.1 release gate
+## Published baseline and 2.2.0 candidate
 
-A green PR #61 is still not the tag.
+The actual `v2.1.1` tag resolves to `24cb0ce246d12ac99e7d190a8890ef2ddd598321` (PR #64). That tree includes replay, migration policy and user-defined world modes. Keep the earlier PR #61 reports bound to their original subject and leave every historical tag in place.
 
-After merge:
+The v2.2.0 candidate builds on PR #68 (`e2c48a1849e64b2c975cb47876696d9179e80b16`). The [release notes](RELEASE_NOTES_2.2.0.md) describe changes since the actual tag. The [machine manifest](../README4AI.md) records the expected baseline, operation digest, source and target tag.
 
-1. resolve the exact merged PR #61 commit;
-2. verify the required workflows/report on that exact identity where applicable;
-3. confirm `v2.1.0` still resolves to `839303ea...`;
-4. create **new** `v2.1.1` tag on the exact merged PR #61 commit;
-5. publish the GitHub Release from the same tag/commit;
-6. do not move `v2.0.0` or `v2.1.0`.
+## Verify v2.2.0
 
-## Release principle
+Use a clean checkout with the three historical tags available and Python 3.11 or newer. Supply the full independent commit SHA from the PR or its merge as `EXPECTED_SHA`. The identity check verifies Git history and executable discovery. Run the test suites separately.
 
-> **Freeze published history. Add new capability with typed boundaries. Harden the extension line. Reconcile the candidate. Tag only the exact reviewed release commit.**
+```sh
+python3 -B tools/verify_observatory_release.py --expect-commit "$EXPECTED_SHA"
+python3 -B tools/validate_readme_contract.py --base e2c48a1849e64b2c975cb47876696d9179e80b16 --head "$EXPECTED_SHA"
+python3 -B tools/nexus_extension_hardening.py --contract-bundle-only
+PYTHONPATH=src python3 -B -m unittest discover -s tests -v
+python3 -B -m unittest discover -s web_tests -v
+cargo test --locked --manifest-path tui/Cargo.toml --all-targets
+cargo check --locked --manifest-path tui/Cargo.toml --all-targets
+cargo fmt --manifest-path tui/Cargo.toml -- --check
+PYTHONPATH=src python3 -B tools/nexus_adversary.py --profile full --seed 0x4E45585553 --iterations 512
+python3 -B tools/verify_observatory_release.py --expect-commit "$EXPECTED_SHA"
+```
+
+Review required CI and any outstanding findings. After merge, verify the exact merged commit and tree before the owner creates `v2.2.0` and publishes its GitHub Release. The verification tool has no publication authority. Live provider acceptance and hosted deployment remain separate.

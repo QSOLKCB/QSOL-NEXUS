@@ -2,6 +2,17 @@
 
 NEXUS 2.x is deliberately architecture-first. The project should earn complexity rather than start with a large agent framework.
 
+## Current release line — 2.2.0, The Persistent Observatory
+
+The detailed v2.0 roadmap below is historical. The [release sequence](docs/RELEASE_SEQUENCE.md) records the later extension and publication history.
+
+- [x] PRs #55–#64 through the published `v2.1.1` baseline
+- [x] PRs #65–#66 public system map, LATTICE explorer and separate CONTROL link
+- [x] PR #67 publication-approved research snapshot and static dashboard
+- [x] PR #68 private SQLite metadata index for verified World Arks
+
+The v2.2.0 candidate keeps `nexus/0.15`. Owner tagging and publication follow verification of the merge.
+
 ## 2.0-alpha0 — Architecture constitution
 
 Documentation-only milestone completed in PR #1.
@@ -970,7 +981,7 @@ BBS WALL - PR #50 - Done
   ↓
 DOCUMENTATION + FINAL RELEASE CANDIDATE - PR #51 - Done
   ↓
-POST-MERGE GROK AUDIT CLOSURE - PR #52 - Current
+POST-MERGE GROK AUDIT CLOSURE - PR #52 - Done
   ↓
 ==============================
           NEXUS 2.0 STABLE

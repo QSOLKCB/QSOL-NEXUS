@@ -1,30 +1,27 @@
-# NEXUS 2.1.1 Compatibility
+# NEXUS 2.2.0 Compatibility
 
 ## Release target
 
 ```text
-runtime / Python package / Rust TUI  2.1.1
+runtime / Python package / Rust TUI  2.2.0
 control protocol                      nexus/0.15
 release-validation Rust/Cargo        1.97.1
 Python                                >= 3.11
-candidate base                        merged PR #60
-future tag                            v2.1.1
+candidate base                        merged PR #68
+future tag                            v2.2.0
 ```
 
-This document describes the PR #61 release candidate. Stable release status for `2.1.1` begins only if the exact reviewed-and-green merged PR #61 commit is subsequently tagged `v2.1.1`.
+The 2.2.0 package keeps the JSONL operation set from v2.1.1. The [SQLite projection](SQLITE_PROJECTION.md) uses a separate local CLI. You can upgrade without migrating WorldStore data. Keep original Arks and rebuild derived indexes in fresh private paths. No compatibility guarantee is made for physical SQLite file bytes across versions.
 
 ## Historical tag compatibility
-
-Two older tags are immutable provenance inputs:
 
 ```text
 v2.0.0 -> cc6b4ffee26760e8d7c3bc88a2fcb877559e5d6a
 v2.1.0 -> 839303ea512631e527073682343341742cead975
+v2.1.1 -> 24cb0ce246d12ac99e7d190a8890ef2ddd598321
 ```
 
-`v2.0.0` is the frozen stable/publication baseline associated with Lean PR #53 and Zenodo publication PR #54 / DOI `10.5281/zenodo.21895577`.
-
-The existing `v2.1.0` tag is a historical premature post-stable marker at PR #55. It predates PRs #56–#60 and its source still identifies the runtime as `2.0.0`. NEXUS 2.1.1 preserves rather than moves that tag.
+The frozen v2.0 software publication and DOI `10.5281/zenodo.21895577` retain their original scope. The v2.1.0 source reports runtime 2.0.0. The v2.1.1 tag points to PR #64, after the candidate prepared by PR #61.
 
 ## Operator compatibility
 
@@ -36,7 +33,7 @@ Python 3.11+ remains required. Candidate/release validation pins Rust/Cargo 1.97
 
 ## Protocol compatibility
 
-NEXUS 2.1.1 uses `nexus/0.15`, up from `nexus/0.14` in v2.0.0.
+NEXUS 2.2.0 uses `nexus/0.15`, up from `nexus/0.14` in v2.0.0.
 
 This is classified as an **additive protocol-minor change**. PRs #55–#59 introduce new public operation families and typed objects without intentionally changing the meaning of established v2.0 operations:
 
@@ -143,11 +140,11 @@ The live xAI acceptance harness is an operator-run empirical check. It is disabl
 
 A missing live acceptance archive does not make the hermetic software contracts false; conversely, a successful connection/Council archive does not prove scientific validity, truth, or provider superiority.
 
-The 2.1.1 software release treats this empirical gate as open and non-blocking.
+The 2.2.0 software release treats this empirical gate as open and non-blocking.
 
 ## Deliberate non-compatibilities
 
-NEXUS 2.1.1 does not promise compatibility with:
+NEXUS 2.2.0 does not promise compatibility with:
 
 - rewriting or moving historical release tags;
 - the archived NEXUS 1.0 browser workbench as a trusted control surface;
@@ -158,6 +155,6 @@ NEXUS 2.1.1 does not promise compatibility with:
 - replay guarantees for live stochastic inference;
 - treating imported content hashes as local authority;
 - treating LATTICE/world geometry as literal cognitive coordinates;
-- treating the v2.0 Lean publication as formal coverage of every later 2.1.1 extension.
+- treating the v2.0 Lean publication as formal coverage of every later 2.2.0 extension.
 
-See `README.md`, `README4AI.md`, `HOWTO.md`, `docs/API.md`, `SECURITY.md`, `THREAT_MODEL.md`, `docs/ARK_PROTOCOL.md`, `docs/PERSISTENT_WORLD.md`, and `docs/RELEASE_NOTES_2.1.1.md` for operational details.
+See `README.md`, `README4AI.md`, `HOWTO.md`, `docs/API.md`, `SECURITY.md`, `THREAT_MODEL.md`, `docs/ARK_PROTOCOL.md`, `docs/PERSISTENT_WORLD.md`, and `docs/RELEASE_NOTES_2.2.0.md` for operational details.
