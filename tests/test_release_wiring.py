@@ -262,8 +262,8 @@ class ReleaseWiringTests(unittest.TestCase):
         api_reference = (ROOT / "docs" / "API.md").read_text(encoding="utf-8")
 
         self.assertEqual(PROTOCOL_VERSION, "nexus/0.15")
-        self.assertEqual(RUNTIME_VERSION, "2.1.1")
-        self.assertEqual(pyproject["project"]["version"], "2.1.1")
+        self.assertEqual(RUNTIME_VERSION, "2.2.0")
+        self.assertEqual(pyproject["project"]["version"], "2.2.0")
         self.assertEqual(cargo["package"]["version"], RUNTIME_VERSION)
 
         tui_lock_packages = [

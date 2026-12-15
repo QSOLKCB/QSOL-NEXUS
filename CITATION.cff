@@ -2,7 +2,7 @@ cff-version: 1.2.0
 message: "If you use QSOL NEXUS in research, software, or architecture work, please cite the applicable tagged release."
 title: "QSOL NEXUS: Model-Independent Cognitive Substrate, AI Council, and Persistent Shared World"
 type: software
-version: 2.1.1
+version: 2.2.0
 authors:
   - family-names: Slade
     given-names: Trent
@@ -11,17 +11,13 @@ repository-code: "https://github.com/QSOLKCB/QSOL-NEXUS"
 url: "https://github.com/QSOLKCB/QSOL-NEXUS"
 license: Apache-2.0
 abstract: >-
-  QSOL NEXUS 2.1.1 is the release-candidate line for the post-v2.0 extension
-  surface: LATTICE-backed world presence, default-deny admitted instruments,
-  typed persistent-world relations/hypotheses/experiments and quarantined
-  exchange, secure remote-operator setup, and the completed Three Minds, One
-  World integration. It preserves the equal-vote Council, content-addressed
-  WorldStore/Ark continuity, reviewed local and fixed-host model adapters,
-  defensive/civic/culture boundaries, and the rule that provider identity,
-  persistence, instrument output, geometry, consensus, and social history do
-  not create additional epistemic or governance authority. Cite the tagged
-  release applicable to the software actually used; the historical v2.1.0 tag
-  is not moved by the v2.1.1 release process.
+  QSOL NEXUS 2.2.0 brings a public software observatory and static research
+  dashboard to the local Council and shared-world runtime. A private SQLite
+  index supports metadata search and historical LATTICE address lookup over
+  a verified World Ark. The Ark retains the source history. The index is
+  rebuildable and has no evidence or governance authority. The JSONL control
+  protocol remains nexus/0.15. Cite the tagged version used for your work.
+
 keywords:
   - cognitive substrate
   - AI council

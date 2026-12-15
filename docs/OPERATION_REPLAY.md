@@ -99,4 +99,4 @@ authority_effect = none
 
 ## Release-boundary note
 
-PR #62 is based on the merged PR #61 commit but must not be merged before the certified PR #61 merge commit receives the intended `v2.1.1` tag/release identity. The new replay feature is post-2.1.1 development and must not be retroactively included in the exact release candidate that PR #61 certified.
+PR #62 introduced generalized replay after the PR #61 candidate. The actual `v2.1.1` tag points to PR #64 and includes replay. The 2.2.0 observatory leaves its admission rules unchanged.

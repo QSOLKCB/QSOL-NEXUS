@@ -4,9 +4,19 @@ All notable changes to QSOL NEXUS are documented here.
 
 ## Unreleased
 
-- Add a private, rebuildable SQLite index for verified World Ark metadata, with paged reference/category search and nonchronological LATTICE address lookup. The index contains no payload text and grants no authority.
+## 2.2.0 — The Persistent Observatory (release candidate)
 
-## 2.1.1 — Release candidate
+- **#65** adds a static map of eight QSOL systems, source links and a deterministic LATTICE explorer.
+- **#66** links to the separately hosted CONTROL gateway. The public site handles no credentials.
+- **#67** adds a static research dashboard and an optional export tool that requires both public visibility and publication approval.
+- **#68** adds a private, rebuildable SQLite index for verified World Ark metadata. Search references and categories or page through historical LATTICE events in reference order. The index contains no payload text and grants no authority.
+- Runtime, Python, Rust TUI and citation metadata advance to `2.2.0`. The `nexus/0.15` control protocol and its 177 operations are unchanged.
+
+## 2.1.1 — Published tag
+
+`v2.1.1` points to PR #64, `24cb0ce246d12ac99e7d190a8890ef2ddd598321`. It includes PR #62 generalized operation replay, PR #63 schema migration policy and PR #64 user-defined world modes. The following PR #61 record describes the earlier candidate.
+
+### PR #61 candidate history
 
 - preserve the frozen `v2.0.0` software/formalization/publication identity and the historical `v2.1.0 -> 839303ea512631e527073682343341742cead975` tag rather than moving or rewriting either tag;
 - align runtime, Python package, Rust TUI and Cargo-lock local package identity on `2.1.1`;
@@ -22,7 +32,7 @@ All notable changes to QSOL NEXUS are documented here.
 - keep the real xAI acceptance session as an explicit operator-run empirical gate; CI runs only the hermetic self-test and does not claim live provider success;
 - retain the core boundaries that persistence, instruments, LATTICE position, provider identity and Council consensus do not create semantic or governance authority.
 
-**Release rule:** PR #61 is a candidate only. It does not create `v2.1.1`. Only the exact reviewed-and-green merged PR #61 commit may later receive the new `v2.1.1` tag and GitHub Release. Existing `v2.0.0` and `v2.1.0` tags are not moved.
+The original PR #61 proposal targeted its own merge. The published tag above records the actual release boundary.
 
 ## 2.0.0 — Final release candidate
 

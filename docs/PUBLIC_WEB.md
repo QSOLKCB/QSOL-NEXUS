@@ -16,9 +16,7 @@ QSOL-CONTROL PR #16 on 5 November 2026 (Adelaide time):
 GitHub Pages contains a **plain navigation link**, not a live API connection.
 It never fetches gateway status, transfers credentials, stores tokens or
 exposes local JSONL/stdio endpoints. Operators authenticate only at Render's
-separate HTTPS origin; the Free service can spin down and its audit filesystem
-is ephemeral. This listing reports a recorded deployment, **not** a live
-heartbeat or production availability guarantee.
+separate HTTPS origin. The Free service can spin down. In [CONTROL v2.7.0](https://github.com/QSOLKCB/QSOL-CONTROL/releases/tag/v2.7.0), gateway events and workspaces persist in Supabase PostgreSQL. Process-local sessions expire at restart. Pages never polls the service.
 
 The authenticated gateway offers read-only, source-pinned NEXUS operation
 discovery, FED SDK conformance, ORACLE exact-subject ledger queries and

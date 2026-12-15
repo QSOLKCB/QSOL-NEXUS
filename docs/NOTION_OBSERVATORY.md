@@ -4,7 +4,7 @@
 
 NEXUS WorldStore is the canonical immutable history. SQLite may index it locally. Notion is an editable research / editorial projection, not a Council command channel, source of governance authority, or substitute for receipts. GitHub Pages is a static, read-only publication.
 
-This phase adds a dashboard at docs/research.html. There is no live API connection between the browser and Notion, NEXUS, or CONTROL. The existing Render read-only edge is unchanged.
+This phase adds a dashboard at docs/research.html. There is no live API connection between the browser and Notion, NEXUS, or CONTROL. The separately hosted CONTROL workspace and Supabase storage are outside this export process.
 
 ## Notion staging
 

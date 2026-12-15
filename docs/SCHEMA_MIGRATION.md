@@ -24,7 +24,7 @@ These are **not** new `nexus/0.15` JSONL operations. Admission to the public JSO
 NEXUS keeps three version dimensions separate:
 
 ```text
-runtime   -> 2.1.1
+runtime   -> 2.2.0
 protocol  -> nexus/0.15
 schema    -> family/major, for example nexus-persistent-world-export/1
 ```

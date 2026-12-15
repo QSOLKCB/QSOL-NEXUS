@@ -1,4 +1,4 @@
-# QSOL NEXUS 2.1.1 Architecture
+# QSOL NEXUS 2.2.0 Architecture
 
 ## Purpose
 
@@ -8,20 +8,22 @@ The architectural rule is deliberately asymmetric:
 
 > **Models propose and participate. NEXUS owns state, evidence identity, protocol transitions, verification, and vote mechanics.**
 
-This document describes the current PR #61 release-candidate architecture, including the frozen v2.0 substrate plus the reviewed post-stable PR #55–#60 extension line.
+This document describes the current 2.2.0 candidate, including the local SQLite projection and independent public observatory.
 
 ## Release identity
 
 ```text
 protocol       nexus/0.15
-runtime        2.1.1
-Python package 2.1.1
-Rust TUI       2.1.1
+runtime        2.2.0
+Python package 2.2.0
+Rust TUI       2.2.0
 control plane  JSONL over local stdio
-release state  PR #61 release candidate; v2.1.1 tag not created by this PR
+release state  2.2.0 candidate, owner publication pending
 ```
 
-A version string is not release authority. The published `v2.0.0` software/formalization identity remains frozen historical provenance, and the existing `v2.1.0` tag remains an immutable premature post-stable marker. Only the exact reviewed-and-green merged PR #61 commit may later receive the new `v2.1.1` tag and GitHub Release.
+The historical `v2.0.0` and `v2.1.0` tags remain fixed. PR #61 prepared the 2.1.1 candidate. The published `v2.1.1` tag includes changes through PR #64.
+
+The canonical WorldStore produces a verified Ark. An operator can build a private, disposable SQLite projection from its recognized history. A separate static website reads curated public data. It has no path to that projection or the runtime. Authenticated workspaces and PostgreSQL archive storage belong to QSOL-CONTROL.
 
 ## Top-level system
 
@@ -311,18 +313,7 @@ Release-quality operator checks include:
 
 The published v2.0 release and its Lean/publication chain are frozen historical evidence. PR #60 separately hardened the post-stable PR #55–#59 extension line without rewriting that v2.0 identity.
 
-PR #61 is the exact-commit **2.1.1 release candidate**. Its release gate includes:
-
-- exact runtime/Python/Rust/protocol identity alignment;
-- immutable `v2.0.0` and historical `v2.1.0` tag bindings;
-- detached-worktree regression of the frozen v2.0 hardening commit;
-- detached PR #60 extension-hardening regression;
-- full Python and Rust checks;
-- adversarial and security matrices;
-- README/README4AI event-range coupling;
-- clean candidate tree and unchanged commit/tree identity.
-
-The hardening report verifies a candidate. It does not create governance, semantic, or release authority.
+The [2.2.0 release sequence](docs/RELEASE_SEQUENCE.md) checks the candidate against the published v2.1.1 tag and PR #68. Runtime discovery, private projection tests, public web tests and locked Rust checks cover different parts of this release. No report grants publication or governance authority.
 
 ## Formalization boundary
 
@@ -345,7 +336,7 @@ Lean is not intended to prove that models are intelligent, Council answers are t
 - [`docs/BBS_WALL.md`](docs/BBS_WALL.md) — social-memory surface
 - [`docs/COMPATIBILITY.md`](docs/COMPATIBILITY.md) — current compatibility boundary
 - [`docs/RELEASE_SEQUENCE.md`](docs/RELEASE_SEQUENCE.md) — numbered release order
-- [`docs/RELEASE_NOTES_2.1.1.md`](docs/RELEASE_NOTES_2.1.1.md) — current candidate release notes
+- [`docs/RELEASE_NOTES_2.2.0.md`](docs/RELEASE_NOTES_2.2.0.md) — current candidate release notes
 
 ## Architectural principle
 

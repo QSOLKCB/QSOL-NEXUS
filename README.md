@@ -1,4 +1,4 @@
-# QSOL NEXUS 2.1.1
+# QSOL NEXUS 2.2.0 — The Persistent Observatory
 
 **Model-Independent Cognitive Substrate, AI Council and Persistent Shared Computational World**
 
@@ -14,19 +14,21 @@ The model does **not** own the world, memory, evidence, geometry, vote weighting
 
 ```text
 protocol:        nexus/0.15
-runtime:         2.1.1
-Python package:  2.1.1
-Rust TUI:        2.1.1
+runtime:         2.2.0
+Python package:  2.2.0
+Rust TUI:        2.2.0
 control plane:   JSONL over stdio
 operator shell:  Rust IRC-style TUI
-status:          2.1.1 release candidate — tag not created by this PR
+status:          2.2.0 release candidate — tag not created by this PR
 ```
 
-NEXUS `v2.0.0` is the frozen stable/publication baseline. PRs #55–#60 then added and hardened a post-stable extension line: LATTICE-backed world presence, default-deny instruments, the persistent-world overlay, the remote-operator surface, and the completed Three Minds integration.
+## The Persistent Observatory
 
-An existing historical `v2.1.0` tag already points to PR #55 merge `839303ea512631e527073682343341742cead975`. That tag predates PRs #56–#60 and its source still reports runtime `2.0.0`. **It will not be moved or rewritten.** This candidate therefore targets `v2.1.1`.
+Visit the [public observatory](https://qsolkcb.github.io/QSOL-NEXUS/) to explore eight QSOL systems and walk the LATTICE address space in your browser. The [research dashboard](https://qsolkcb.github.io/QSOL-NEXUS/research.html) reads a static snapshot of records approved for publication. Both pages work without a NEXUS login. A separate link takes you to [QSOL-CONTROL](https://qsol-control-edge.onrender.com/) for authenticated access.
 
-Only the exact reviewed-and-green merged PR #61 commit may later receive `v2.1.1`. This PR does not create the tag or publish the GitHub Release.
+On your own machine, the [SQLite index](docs/SQLITE_PROJECTION.md) lets you search a verified World Ark by object reference, category or historical LATTICE address. Keep that index private. You can discard it and rebuild it from the Ark. Public pages have no access to your database.
+
+The [v2.2.0 release notes](docs/RELEASE_NOTES_2.2.0.md) cover PRs #65–#68. The runtime still exposes 177 operations over `nexus/0.15`. The local SQLite tool adds no network service or runtime operation.
 
 ## What changed after v2.0.0
 
@@ -279,7 +281,7 @@ cargo check --locked --manifest-path tui/Cargo.toml --all-targets
 cargo fmt --manifest-path tui/Cargo.toml -- --check
 ```
 
-The repository also carries README synchronization, security regression, adversarial gauntlet, historical v2.0 hardening, post-stable extension hardening, and exact-commit 2.1.1 release-candidate workflows.
+Run `python3 -B -m unittest discover -s web_tests -v` for the public pages. See the [release sequence](docs/RELEASE_SEQUENCE.md) for the full candidate checks.
 
 ## Release identity and tag archaeology
 
@@ -298,39 +300,11 @@ Historical post-stable tag:
 v2.1.0 -> 839303ea512631e527073682343341742cead975
 ```
 
-That tag is preserved and not repointed.
-
-Current candidate:
-
-```text
-PR #60 merge baseline -> 80cda46e614f44b47861471cb329e29a348cab43
-PR #61 candidate       -> 2.1.1 / nexus/0.15
-future tag if earned   -> v2.1.1
-```
-
-The control protocol moves from `nexus/0.14` to `nexus/0.15` because PRs #55–#59 add public world-presence, instrument, persistent-world, and integration operations. The change is classified as additive; existing operation semantics are not intentionally broken by the protocol-minor bump.
-
-The live-xAI acceptance harness remains an open operator empirical gate and is **not** used as evidence of scientific validity or provider authority. It is non-blocking for this software release candidate.
+The published `v2.1.1` tag resolves to PR #64 at `24cb0ce246d12ac99e7d190a8890ef2ddd598321`. PR #61 prepared the earlier candidate. The tag also includes generalized replay, the migration policy and user-defined world modes from PRs #62–#64. Previous tags stay fixed.
 
 ## Release gate
 
-A green PR is necessary but not sufficient to publish `v2.1.1`.
-
-PR #61 must have:
-
-- aligned runtime/Python/Rust/Cargo-lock `2.1.1` identities;
-- protocol `nexus/0.15` across human/machine release surfaces;
-- exact historical `v2.1.0` tag binding preserved;
-- `v2.1.1` absent during candidate review;
-- merged PR #60 as an ancestor;
-- frozen v2.0 publication identity unchanged;
-- full Python, Rust, security, adversarial and release-regression gates green;
-- exact-commit 2.1.1 candidate report green;
-- no unresolved substantive release-blocking review thread.
-
-Only **after** PR #61 is merged and the merged commit is verified may that exact commit receive `v2.1.1` and a GitHub Release.
-
-> **Release metadata records authority decisions. It does not create them.**
+Verify the exact candidate SHA and its tree, run the Python, web and locked Rust checks, and confirm the historical tag bindings. Only the owner publishes `v2.2.0` after checking the merged revision. The earlier v2.0 formalization remains scoped to that release. A live provider session requires separate operator authorization.
 
 ## Documentation map
 
@@ -346,7 +320,7 @@ Only **after** PR #61 is merged and the merged commit is verified may that exact
 - [`docs/POST_STABLE_EXTENSION_HARDENING.md`](docs/POST_STABLE_EXTENSION_HARDENING.md) — PR #60 gate;
 - [`docs/COMPATIBILITY.md`](docs/COMPATIBILITY.md) — compatibility policy;
 - [`docs/RELEASE_SEQUENCE.md`](docs/RELEASE_SEQUENCE.md) — release chronology;
-- [`docs/RELEASE_NOTES_2.1.1.md`](docs/RELEASE_NOTES_2.1.1.md) — candidate release notes.
+- [`docs/RELEASE_NOTES_2.2.0.md`](docs/RELEASE_NOTES_2.2.0.md) — candidate release notes.
 
 ## NEXUS 1.0
 

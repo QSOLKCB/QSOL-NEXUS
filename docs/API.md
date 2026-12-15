@@ -13,16 +13,10 @@ nexus/0.15
 Runtime identifier:
 
 ```text
-2.1.1
+2.2.0
 ```
 
-Release posture:
-
-```text
-PR #61 merged as the reviewed 2.1.1 release candidate
-v2.1.1 tag -> still pending on the exact PR #61 merge commit
-PR #62     -> post-candidate generalized operation replay; do not merge before the tag
-```
+The SQLite projection has a separate local CLI and adds no JSONL operation. The v2.2.0 release retains the 177 operations exposed by the v2.1.1 tag.
 
 The protocol minor bump from `nexus/0.14` to `nexus/0.15` records additive post-v2.0 public surfaces: explicit LATTICE world presence, admitted instruments, typed persistent-world lineage/exchange, and the completed Three Minds integration. It does not intentionally redefine established operation semantics. PR #62 adds a closed `receipt.replay` operation within the existing `nexus/0.15` request envelope; replay eligibility remains per-operation and fail-closed rather than a blanket promise that every historical operation can be rerun.
 
@@ -97,7 +91,7 @@ Illustrative identity fields:
 {
   "status": "ok",
   "protocol": "nexus/0.15",
-  "runtime_version": "2.1.1",
+  "runtime_version": "2.2.0",
   "control_transport": "jsonl_stdio"
 }
 ```
@@ -399,15 +393,7 @@ Subsystems with more specific stable error codes preserve them where the public 
 
 ## Release boundary
 
-The `2.1.1` / `nexus/0.15` identity in this document is the identity certified by merged PR #61. At the start of PR #62 development:
-
-```text
-v2.0.0 -> frozen stable/publication commit
-v2.1.0 -> historical PR #55 tag, never moved
-v2.1.1 -> still absent; intended exact target is PR #61 merge a5fea299fbe682c9672dc577d2e683cebdb9f8f4
-```
-
-PR #62 is post-candidate development and must not be merged before the exact PR #61 merge commit receives the intended `v2.1.1` release identity. That preserves the release candidate boundary instead of silently adding generalized replay to the already-certified artifact.
+The previous `v2.1.1` tag resolves to `24cb0ce246d12ac99e7d190a8890ef2ddd598321`. It includes PR #62 replay and changes through PR #64. The historical PR #61 report covers its own candidate only. See the [release sequence](RELEASE_SEQUENCE.md).
 
 The live-xAI acceptance remains an operator-run empirical gate and is non-blocking for the software release. CI may not claim it completed a real provider session.
 

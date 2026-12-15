@@ -1,10 +1,10 @@
-# NEXUS 2.1.1 Security and Trust Boundaries
+# NEXUS 2.2.0 Security and Trust Boundaries
 
 ## Security posture
 
 NEXUS 2.x is CLI/TUI-first. The browser workbench from NEXUS 1.0 is archived as prior work and is not the trusted operator surface for the new architecture.
 
-The current PR #61 candidate identifies runtime `2.1.1` and protocol `nexus/0.15`. It preserves the frozen `v2.0.0` software/formalization identity, preserves the historical premature `v2.1.0` tag without moving it, and treats the post-stable PR #55–#60 extension line as a separately hardened security surface. Candidate validation does not itself create release authority.
+NEXUS 2.2.0 keeps the `nexus/0.15` protocol. PR #61 prepared the historical 2.1.1 candidate. The published `v2.1.1` tag points to PR #64. Earlier `v2.0.0` and `v2.1.0` tags remain unchanged.
 
 The design separates:
 
@@ -475,12 +475,10 @@ The Wall is an append-only social-memory surface, not an evidence or governance 
 
 Moderation creates an immutable tombstone event rather than rewriting or deleting the original source object. Runtime identity labels are context only and may not create rank, Council weight, Citizenship, evidence promotion, or tool/security authority.
 
-## Current 2.1.1 release-candidate security gate
+## Observatory boundaries
 
-The stable `v2.0.0` security/release gate is historical and remains bound to frozen commit `cc6b4ffee26760e8d7c3bc88a2fcb877559e5d6a`. Its Lean/publication chain is not silently extended to newer software.
+Use verified, quiescent World Arks under operator control. Keep derived SQLite files outside the canonical stores, web root and repository in a private directory. Even references and hashes can identify sensitive material. Inspecting the index checks it against the source. Rebuild to a fresh path when the source changes.
 
-PR #60 separately hardened the post-stable PR #55–#59 extension line. PR #61 is the current `2.1.1` release candidate and must pass the full Python/Rust, adversarial/security, README dual-surface event-range coupling, detached frozen-v2.0 regression, detached PR #60 extension regression, exact candidate commit/tree, historical tag binding, and review gates on the final head. The existing `v2.1.0` tag must remain at its historical commit and must not be moved.
+The optional research exporter needs both PUBLIC visibility and explicit publication approval. Review the exported file before publication. Never put a private editorial token, raw Ark or private index in Pages. The CONTROL sign-in link opens a separate origin. It gives the static site no session access.
 
-The `v2.1.1` candidate workflow runs automatically only during pull-request review and may be manually dispatched on the final merged commit before tagging. It does not keep running on every future `main` push after the tag exists. The hardening report itself has `authority_effect: none`, `release_authority: false`, and `stable_release: false`.
-
-Only the exact reviewed-and-green merged PR #61 commit may receive a new `v2.1.1` tag and GitHub Release.
+The [release sequence](docs/RELEASE_SEQUENCE.md) distinguishes the historical PR #61 workflow from the current review. The frozen `v2.0.0` formalization remains specific to that historical version. A live provider test requires separate authorization.
